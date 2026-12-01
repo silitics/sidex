@@ -2,6 +2,7 @@
 name = "sidex-gen-ts"
 description = "Sidex code generation for TypeScript."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

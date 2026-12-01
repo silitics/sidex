@@ -2,6 +2,7 @@
 name = "sidex-codegen-macros"
 description = "Proc macros for sidex-codegen."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

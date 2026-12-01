@@ -2,6 +2,7 @@
 name = "sidex-fuzz"
 description = "Random JSON instance generation for Sidex types."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

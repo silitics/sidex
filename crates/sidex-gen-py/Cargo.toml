@@ -2,6 +2,7 @@
 name = "sidex-gen-py"
 description = "Sidex code generation for Python."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

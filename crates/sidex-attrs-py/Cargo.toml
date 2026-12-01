@@ -2,6 +2,7 @@
 name = "sidex-attrs-py"
 description = "Typed attributes of Sidex's Python code generation."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
