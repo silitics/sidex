@@ -2,6 +2,7 @@
 name = "sidex-cli"
 description = "The Sidex command line tool."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

@@ -2,6 +2,7 @@
 name = "sidex-gen-json-schema"
 description = "Sidex code generation for JSON Schema."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

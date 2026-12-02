@@ -10,7 +10,7 @@ on:
         type: string
         default: ""
       publish:
-        description: Publish the tagged release to npm, PyPI, and GitHub.
+        description: Publish the tagged release to npm, PyPI, crates.io, and GitHub.
         type: boolean
         default: false
 
@@ -101,8 +101,32 @@ jobs:
           packages-dir: dist/python
           skip-existing: true
 
+  publish-crates:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99.0"
+      - name: Authenticate with crates.io using OIDC
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish Rust crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: python3 packaging/crates.py publish
+
   publish-github:
-    needs: [prepare, build, publish-npm, publish-pypi]
+    needs: [prepare, build, publish-npm, publish-pypi, publish-crates]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:

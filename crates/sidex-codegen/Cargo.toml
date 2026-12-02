@@ -2,6 +2,7 @@
 name = "sidex-codegen"
 description = "Indentation-aware code generation for Sidex."
 version.workspace = true
+publish = false
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
