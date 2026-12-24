@@ -430,6 +430,8 @@ fn builtin_documents(docs: &mut Vec<Document>) {
         docs,
         "f32",
         &[
+            "3.4028235e38",
+            "3.5e38",
             "1e100",
             "\"NaN\"",
             "\"Infinity\"",

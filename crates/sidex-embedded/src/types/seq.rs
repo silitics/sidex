@@ -1,6 +1,7 @@
 //! The sequence type.
 
 use core::fmt;
+use core::iter::FusedIterator;
 
 use crate::Decode;
 use crate::Encode;
@@ -194,11 +195,9 @@ impl<'a, T: Decode<'a> + Clone> Iterator for Iter<'a, T> {
                 array,
                 remaining,
             } => {
-                let more = array.next(reader).expect("decoded sequences are arrays");
-                if !more {
-                    return None;
-                }
-                *remaining -= 1;
+                *remaining = remaining.checked_sub(1)?;
+                let has_item = array.next(reader).expect("decoded sequences are arrays");
+                assert!(has_item, "decoded sequences keep their length");
                 Some(T::decode(reader).expect("items of decoded sequences decode again"))
             }
             IterRepr::Slice(items) => items.next().cloned(),
@@ -215,3 +214,5 @@ impl<'a, T: Decode<'a> + Clone> Iterator for Iter<'a, T> {
 }
 
 impl<'a, T: Decode<'a> + Clone> ExactSizeIterator for Iter<'a, T> {}
+
+impl<'a, T: Decode<'a> + Clone> FusedIterator for Iter<'a, T> {}

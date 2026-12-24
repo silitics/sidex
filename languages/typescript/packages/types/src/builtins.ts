@@ -241,14 +241,14 @@ export type NonFinite = "NaN" | "+Infinity" | "Infinity" | "-Infinity"
  */
 export type F32 = Nominal<number | NonFinite, "::core::builtins::f32">
 
-export const F32 = float<F32>()
+export const F32 = float<F32>((value) => Number.isFinite(Math.fround(value)))
 
 /**
  * A 64-bit float, represented as a number or, if it is not finite, as a string.
  */
 export type F64 = Nominal<number | NonFinite, "::core::builtins::f64">
 
-export const F64 = float<F64>()
+export const F64 = float<F64>(Number.isFinite)
 
 /**
  * Operations of a float type.
@@ -262,11 +262,11 @@ export interface Float<T> {
   toNumber(value: T): number
 }
 
-function float<T>(): Float<T> {
+function float<T>(inRange: (value: number) => boolean): Float<T> {
   return {
     is(value: unknown): value is T {
       return (
-        (typeof value === "number" && Number.isFinite(value)) ||
+        (typeof value === "number" && inRange(value)) ||
         value === "NaN" ||
         value === "Infinity" ||
         value === "+Infinity" ||

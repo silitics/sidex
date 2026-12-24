@@ -3,6 +3,8 @@ use std::path::Path;
 
 use sidex_embedded::DecodeErrorKind;
 use sidex_embedded::json;
+use sidex_embedded::types::Map;
+use sidex_embedded::types::Seq;
 use sidex_embedded::types::Str;
 use sidex_embedded_tests::generated::aliases::Thread;
 use sidex_embedded_tests::generated::data::*;
@@ -152,6 +154,28 @@ fn test_generic_sequences() {
         format!("{page:?}"),
         r#"Page { items: [Added(Item), Removed(ItemId("x\ny"))] }"#
     );
+}
+
+/// Iterators over sequences and maps keep returning `None` after the end.
+#[test]
+fn iterators_are_fused() {
+    let seq: Seq<'_, u8> = json::from_slice(b"[1]").unwrap();
+    let mut items = seq.iter();
+    assert_eq!(
+        [items.next(), items.next(), items.next()],
+        [Some(1), None, None]
+    );
+    let map: Map<'_, u8, bool> = json::from_slice(br#"{"1":true}"#).unwrap();
+    let mut entries = map.iter();
+    assert_eq!(entries.next(), Some((1, true)));
+    assert_eq!([entries.next(), entries.next()], [None, None]);
+}
+
+/// Finite numbers do not become infinite 32-bit floats.
+#[test]
+fn f32_range() {
+    assert_eq!(json::from_slice::<f32>(b"3.4028235e38"), Ok(f32::MAX));
+    json::from_slice::<f32>(b"3.5e38").unwrap_err();
 }
 
 fn encode<T: sidex_embedded::Encode>(value: &T) -> Vec<u8> {

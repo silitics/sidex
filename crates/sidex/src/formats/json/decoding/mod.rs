@@ -112,6 +112,7 @@ impl<'v, 'u> JsonDecoder<'v, 'u> {
 
     fn float(&self) -> Result<f64, DecodeError> {
         const EXPECTED: &str = "a number or one of `NaN`, `+Infinity`, and `-Infinity`";
+
         match self.item {
             // Precision loss is inherent to floats.
             Item::Value(JsonValue::Number(number)) => Ok(number.as_f64()),
@@ -177,7 +178,12 @@ impl Decoder for JsonDecoder<'_, '_> {
     }
 
     fn f32(&mut self) -> Result<f32, DecodeError> {
-        self.float().map(|value| value as f32)
+        let value = self.float()?;
+        let rounded = value as f32;
+        if rounded.is_infinite() && value.is_finite() {
+            return Err(self.unexpected("a number in the range of 32-bit floats"));
+        }
+        Ok(rounded)
     }
 
     fn f64(&mut self) -> Result<f64, DecodeError> {

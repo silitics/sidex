@@ -186,6 +186,10 @@ pub fn from_value<T: Decode>(value: &JsonValue) -> Result<T, DecodeError> {
 /// Use this for documents written by people, such as configuration files, where
 /// unknown fields are likely typos.
 ///
+/// The payload of an implicitly tagged variant only matches a case if it has no
+/// fields unknown to that case. So the value may have another case than with
+/// [`from_value`], for instance, that of a more specific record declared later.
+///
 /// ```
 /// use sidex::types::JsonValue;
 /// use sidex::types::Map;

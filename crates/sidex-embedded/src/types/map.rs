@@ -1,6 +1,7 @@
 //! The map type.
 
 use core::fmt;
+use core::iter::FusedIterator;
 
 use crate::Decode;
 use crate::Encode;
@@ -215,8 +216,9 @@ impl<'a, K: MapKey<'a> + Clone, V: Decode<'a> + Clone> Iterator for Iter<'a, K, 
                 object,
                 remaining,
             } => {
-                let key = object.next_key(reader).expect("decoded maps are objects")?;
-                *remaining -= 1;
+                *remaining = remaining.checked_sub(1)?;
+                let key = object.next_key(reader).expect("decoded maps are objects");
+                let key = key.expect("decoded maps keep their length");
                 let key = K::decode_key(key).expect("keys of decoded maps decode again");
                 let value = V::decode(reader).expect("values of decoded maps decode again");
                 Some((key, value))
@@ -235,3 +237,5 @@ impl<'a, K: MapKey<'a> + Clone, V: Decode<'a> + Clone> Iterator for Iter<'a, K, 
 }
 
 impl<'a, K: MapKey<'a> + Clone, V: Decode<'a> + Clone> ExactSizeIterator for Iter<'a, K, V> {}
+
+impl<'a, K: MapKey<'a> + Clone, V: Decode<'a> + Clone> FusedIterator for Iter<'a, K, V> {}

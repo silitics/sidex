@@ -103,6 +103,26 @@ fn non_finite_floats() {
     assert!(json::to_value(&f64::NAN).unwrap() == parse(r#""NaN""#));
 }
 
+/// Finite numbers do not become infinite 32-bit floats.
+#[test]
+fn f32_range() {
+    assert_eq!(json::from_str::<f32>("3.4028235e38").unwrap(), f32::MAX);
+    assert_eq!(
+        json::from_str::<f32>(r#""Infinity""#).unwrap(),
+        f32::INFINITY
+    );
+    json::from_str::<f32>("3.5e38").unwrap_err();
+}
+
+/// With its feature `arbitrary_precision`, `serde_json` represents numbers as maps.
+#[test]
+fn arbitrary_precision_numbers() {
+    let number = |text| format!(r#"{{ "$serde_json::private::Number": "{text}" }}"#);
+    assert_eq!(json::from_str::<u64>(&number("42")).unwrap(), 42);
+    assert_eq!(json::from_str::<f64>(&number("1.5e3")).unwrap(), 1500.0);
+    json::from_str::<f64>(&number("1e999")).unwrap_err();
+}
+
 /// Decoding accepts the alternative inputs listed in the representation.
 #[test]
 fn lenient_inputs() {

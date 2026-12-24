@@ -138,4 +138,5 @@ The type must be `Copy` and implement `Decode<'a>` and `Encode`, and `MapKey<'a>
 - Fields are always public. Of the `rust` attributes, only `#[rust(name = "...")]` takes effect. `type`, `derive`, `attr`, and the visibility attributes are ignored.
 - Recursive types need a sequence or map between a type and itself. The indirection attributes `box`, `arc`, `rc`, and `wrap` are errors.
 - Decoding always ignores unknown fields.
+- Timestamps and dates follow RFC 3339. The `sidex` crate also reads other forms of ISO 8601, such as `20261012T083000Z`, and annotations like `[UTC]`.
 - Errors report the byte offset of the offending value instead of its path.

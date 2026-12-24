@@ -16,7 +16,7 @@
 //! The `json` type is [`JsonValue`], whose numbers are [`Number`]s: integers in
 //! the 64-bit ranges or finite floats.
 //!
-//! This crate does not expose third-party crates. Compatibility features add
+//! The types do not mention third-party crates. Compatibility features add
 //! conversions between the types of this module and those of popular crates,
 //! or implement their traits. Each feature is named after the crate and its
 //! major version:
