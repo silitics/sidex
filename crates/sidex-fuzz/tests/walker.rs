@@ -154,6 +154,29 @@ fn opaque_types() {
     assert!(types.len() > 1);
 }
 
+/// Values of recursive types are finite.
+#[test]
+fn recursive_types() {
+    assert!(samples("Tree", 50).iter().all(Value::is_object));
+    let ir = sidex_testing::compile_dir("tests/fixtures").ir;
+    let typ = sidex_fuzz::lookup_type(&ir, "fuzz_fixture::data::Endless").unwrap();
+    let error = sidex_fuzz::sample(&ir, &typ, 0).unwrap_err();
+    assert_eq!(error.message(), "`Endless` has no finite values");
+    for value in samples("WithoutEndless", 20) {
+        assert_eq!(value, serde_json::json!({ "items": [] }));
+    }
+}
+
+/// Map keys of a wrapped integer are integers.
+#[test]
+fn wrapped_map_keys() {
+    let values = samples("KeyedByUserId", 50);
+    let maps = values.iter().map(|value| value["items"].as_object().unwrap());
+    let keys: Vec<_> = maps.flat_map(|map| map.keys()).collect();
+    assert!(!keys.is_empty());
+    assert!(keys.iter().all(|key| key.parse::<u32>().is_ok()));
+}
+
 /// Generates `count` values of the type called `name` in the fixture bundle.
 fn samples(name: &str, count: u64) -> Vec<Value> {
     let ir = sidex_testing::compile_dir("tests/fixtures").ir;

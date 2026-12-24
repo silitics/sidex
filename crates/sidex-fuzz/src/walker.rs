@@ -15,12 +15,13 @@ use sidex_diagnostics::Result;
 use sidex_ir as ir;
 
 use crate::config::Config;
+use crate::height::Heights;
 use crate::samples;
 use crate::source::Source;
 
 /// Generates a value of `typ` with the choices drawn from `source`.
 ///
-/// Fails if a type has no values or invalid attributes.
+/// Fails if the type has no values of finite size or invalid attributes.
 pub fn generate(
     ir: &ir::Ir,
     typ: &ir::Type,
@@ -32,7 +33,15 @@ pub fn generate(
         config,
         source,
         depth: 0,
+        heights: Heights::new(ir),
     };
+    if !walker.has_values(typ)? {
+        let message = match ir.type_def(typ) {
+            Some(def) => format!("`{}` has no finite values", def.name.as_str()),
+            None => "the type has no finite values".to_owned(),
+        };
+        return Err(Box::new(Diagnostic::error(message)));
+    }
     walker.value(typ)
 }
 
@@ -42,6 +51,8 @@ struct Walker<'g> {
     source: &'g mut Source,
     /// Number of values containing the current one.
     depth: usize,
+    /// Tells apart the types and cases that have values.
+    heights: Heights<'g>,
 }
 
 impl Walker<'_> {
@@ -81,11 +92,11 @@ impl Walker<'_> {
         }
         match (builtin, args) {
             (ir::Builtin::Sequence, [element]) => {
-                let len = self.collection_len();
+                let len = self.collection_len(&[element])?;
                 self.nested(|walker| (0..len).map(|_| walker.value(element)).collect())
             }
             (ir::Builtin::Map, [key, value]) => {
-                let len = self.collection_len();
+                let len = self.collection_len(&[key, value])?;
                 self.nested(|walker| {
                     let entries = (0..len)
                         .map(|_| Ok((walker.map_key(key)?, walker.value(value)?)))
@@ -99,17 +110,29 @@ impl Walker<'_> {
 
     /// Generates a map key of the given type.
     fn map_key(&mut self, typ: &ir::Type) -> Result<String> {
-        let value = match self.ir.type_def(typ).and_then(|def| self.ir.builtin(def)) {
-            Some(ir::Builtin::String) | None => {
-                let len = self.source.draw_len(self.config.max_string_len);
-                return Ok(self.source.draw_ascii_string(len));
+        let typ = self.ir.resolve_aliases(typ);
+        let value = match &typ.kind {
+            ir::TypeKind::TypeVar(_) => return Ok(self.string_key()),
+            ir::TypeKind::Instance(instance) => {
+                let def = &self.ir[instance.def];
+                if let ir::DefKind::WrapperType(wrapper) = &def.kind {
+                    return self.map_key(&wrapper.wrapped.substitute(&instance.subst));
+                }
+                match self.ir.builtin(def) {
+                    Some(ir::Builtin::String) => return Ok(self.string_key()),
+                    _ => self.value(&typ)?,
+                }
             }
-            Some(_) => self.value(typ)?,
         };
         Ok(match value {
             Value::String(key) => key,
             value => value.to_string(),
         })
+    }
+
+    fn string_key(&mut self) -> String {
+        let len = self.source.draw_len(self.config.max_string_len);
+        self.source.draw_ascii_string(len)
     }
 
     /// Generates a value of one of the given JSON types.
@@ -176,7 +199,11 @@ impl Walker<'_> {
                     walker.fill_inline(&typ, out)?;
                     continue;
                 }
-                if field.is_optional && (walker.is_at_limit() || !walker.source.draw_bool()) {
+                if field.is_optional
+                    && (walker.is_at_limit()
+                        || !walker.source.draw_bool()
+                        || !walker.has_values(&typ)?)
+                {
                     continue;
                 }
                 let value = walker.value(&typ)?;
@@ -212,7 +239,7 @@ impl Walker<'_> {
         args: &[ir::Type],
     ) -> Result<Value> {
         let attrs = variant_type_attrs(def)?;
-        let case = self.pick_case(def, variant)?;
+        let case = self.pick_case(variant, args)?;
         let case_attrs = variant_attrs(case)?;
         let name = attrs.variant_name(case, &case_attrs);
         let payload = case.typ.as_ref().map(|typ| typ.substitute(args));
@@ -231,10 +258,7 @@ impl Walker<'_> {
                     let mut fields = Map::new();
                     fields.insert(attrs.tag.clone(), Value::String(name));
                     if let Some(typ) = payload {
-                        let is_merged = attrs.tagged == JsonTaggedAttr::Internally
-                            && case_attrs.content.is_none()
-                            && walker.ir.record_type(&typ).is_some();
-                        if is_merged {
+                        if attrs.is_payload_merged(walker.ir, &case_attrs, &typ) {
                             walker.fill_inline(&typ, &mut fields)?;
                         } else {
                             let content = attrs.content_name(&case_attrs).to_owned();
@@ -247,44 +271,55 @@ impl Walker<'_> {
         })
     }
 
-    /// Picks a case of the variant `def`.
+    /// Picks a case of a variant with the type arguments `args`.
     ///
     /// Reading the value of a fallback case may yield another case, so the
     /// generator only picks it if there are no other cases.
     fn pick_case<'v>(
         &mut self,
-        def: &ir::Def,
         variant: &'v ir::VariantTypeDef,
+        args: &[ir::Type],
     ) -> Result<&'v ir::Variant> {
         let mut cases = Vec::new();
+        let mut fallback = None;
         for case in &variant.variants {
-            if !variant_attrs(case)?.fallback {
-                cases.push(case);
+            let height = match &case.typ {
+                Some(typ) => self.heights.of(&typ.substitute(args))?.map(|height| height + 1),
+                None => Some(0),
+            };
+            let Some(height) = height else {
+                continue;
+            };
+            if variant_attrs(case)?.fallback {
+                fallback = Some(case);
+            } else {
+                cases.push((height, case));
             }
         }
-        if self.is_at_limit()
-            && let Some(case) = cases.iter().find(|case| case.typ.is_none())
-        {
-            return Ok(case);
+        if cases.is_empty() {
+            return Ok(fallback.expect("the variant should have values"));
         }
-        if !cases.is_empty() {
-            return Ok(cases[self.source.draw_index(cases.len())]);
+        if self.is_at_limit() {
+            let least = cases.iter().map(|(height, _)| *height).min();
+            cases.retain(|(height, _)| Some(*height) == least);
         }
-        variant.variants.first().ok_or_else(|| {
-            Box::new(Diagnostic::error(format!(
-                "variant type `{}` has no cases",
-                def.name.as_str()
-            )))
-        })
+        let (_, case) = cases[self.source.draw_index(cases.len())];
+        Ok(case)
     }
 
-    /// Draws the number of elements of a sequence or map.
-    fn collection_len(&mut self) -> usize {
-        if self.is_at_limit() {
-            0
-        } else {
-            self.source.draw_len(self.config.max_collection_len)
+    /// Draws the number of elements of a sequence or map, whose elements consist
+    /// of values of the given types.
+    fn collection_len(&mut self, types: &[&ir::Type]) -> Result<usize> {
+        for typ in types {
+            if self.is_at_limit() || !self.has_values(typ)? {
+                return Ok(0);
+            }
         }
+        Ok(self.source.draw_len(self.config.max_collection_len))
+    }
+
+    fn has_values(&mut self, typ: &ir::Type) -> Result<bool> {
+        Ok(self.heights.of(typ)?.is_some())
     }
 
     fn is_at_limit(&self) -> bool {

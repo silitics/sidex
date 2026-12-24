@@ -7,6 +7,7 @@
 //! from the same random [`Source`], use [`generate`].
 
 mod config;
+mod height;
 mod samples;
 mod source;
 mod walker;
