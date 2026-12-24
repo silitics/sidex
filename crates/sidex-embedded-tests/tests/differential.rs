@@ -1,3 +1,5 @@
+//! Comparison of the embedded runtime with the `sidex` crate.
+
 use sidex_embedded_tests::generated as embedded;
 use sidex_serde_tests::generated as standard;
 

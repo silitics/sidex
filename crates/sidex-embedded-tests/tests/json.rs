@@ -1,3 +1,5 @@
+//! Tests of the JSON format of the embedded runtime.
+
 use std::fs;
 use std::path::Path;
 

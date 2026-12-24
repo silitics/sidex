@@ -20,8 +20,8 @@ macro_rules! record {
         }
     ) => {
         #[derive(Debug, Default, PartialEq)]
-        pub struct $name {
-            $(pub $field: Option<$ty>,)*
+        pub(crate) struct $name {
+            $(pub(crate) $field: Option<$ty>,)*
         }
 
         impl ::sidex::Shaped for $name {

@@ -36,6 +36,7 @@ use std::process::Command;
 use sidex_core::Program;
 use sidex_core::bundle;
 use sidex_core::bundle::LoadError;
+use sidex_core::diagnostics::Diagnostic;
 use sidex_core::diagnostics::DiagnosticCtx;
 use sidex_core::ir;
 use sidex_gen::Generator as _;
@@ -239,20 +240,21 @@ fn print_diagnostics(ctx: DiagnosticCtx, sources: &[ir::Source]) -> io::Result<b
         return Ok(true);
     }
     for diagnostic in report.diagnostics() {
-        let location = diagnostic.span().and_then(|span| {
-            let source = &sources[span.src.idx()];
-            let before = source.text.as_ref()?.chars().take(span.start);
-            let line = before.filter(|c| *c == '\n').count() + 1;
-            Some(format!("{}:{line}: ", source.origin.as_ref()?))
-        });
-        println!(
-            "cargo:warning={}{}",
-            location.unwrap_or_default(),
-            // A line break would end the warning.
-            diagnostic.message().replace('\n', " ")
-        );
+        println!("cargo:warning={}", warning_text(diagnostic, sources));
     }
     Ok(false)
+}
+
+/// The location and message of `diagnostic` on a single line because a line break would
+/// end the warning.
+fn warning_text(diagnostic: &Diagnostic, sources: &[ir::Source]) -> String {
+    let location = diagnostic.span().and_then(|span| {
+        let source = &sources[span.src.idx()];
+        let before = source.text.as_ref()?.chars().take(span.start);
+        let line = before.filter(|c| *c == '\n').count() + 1;
+        Some(format!("{}:{line}: ", source.origin.as_ref()?))
+    });
+    location.unwrap_or_default() + &diagnostic.message().replace('\n', " ")
 }
 
 /// Formats a file in place or prints a warning if that fails.
@@ -281,4 +283,23 @@ fn run_rustfmt(path: &Path) {
 
 fn emit_rerun_if_changed(path: &Path) {
     println!("cargo:rerun-if-changed={}", path.display());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Warnings name the line and fit on one line themselves.
+    #[test]
+    fn warnings() {
+        let source = ir::Source::new()
+            .with_text(Some("// ä\nimport a::B\n".to_owned()))
+            .with_origin(Some("main.sidex".to_owned()));
+        let span = ir::Span::new(ir::SourceIdx::from(0), 5, 11);
+        let warning = Diagnostic::warning("Unused\nimport.").with_span(Some(span));
+        assert_eq!(
+            warning_text(&warning, &[source]),
+            "main.sidex:2: Unused import."
+        );
+    }
 }

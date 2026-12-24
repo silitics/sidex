@@ -11,18 +11,21 @@ use sidex::types::Map;
 pub use sidex_types_json_schema as schema;
 
 impl Markdown {
+    /// Creates a text in Markdown.
     pub fn new(string: String) -> Self {
         Self(string)
     }
 }
 
 impl Responses {
+    /// Creates the responses from a map with status codes as keys.
     pub fn new(map: impl Into<Map<String, MaybeRef<Response>>>) -> Self {
         Self(map.into())
     }
 }
 
 impl Paths {
+    /// Creates the paths from a map with templates such as `/users/{id}` as keys.
     pub fn new(map: impl Into<Map<String, PathItem>>) -> Self {
         Self(map.into())
     }

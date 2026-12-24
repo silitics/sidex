@@ -1,5 +1,7 @@
 //! Shared JSON fixtures and Rust representation tests.
 
+#![allow(missing_docs, reason = "the test bundle has no documentation")]
+
 sidex::include_bundle!(pub json_test_bundle as generated);
 
 #[cfg(test)]

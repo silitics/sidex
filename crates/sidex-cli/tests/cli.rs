@@ -48,6 +48,20 @@ fn errors() {
     assert_eq!(sidex(dir.path(), &["generate", "cobol", "out"]).0, 2);
 }
 
+/// The command `check` also checks attributes that only plugins understand.
+#[test]
+fn check_plugins() {
+    let dir = bundle(
+        "record Demo {
+            #[validate({ _ <= })] a: u8,
+            #[deprecated(note = \"Unused.\", remove_in = \"0.1.0\")] b: u8,
+        }",
+    );
+    let (_, output) = sidex(dir.path(), &["check"]);
+    assert!(output.contains("Invalid `#[validate]` rule"), "{output}");
+    assert!(output.contains("was scheduled to be removed"), "{output}");
+}
+
 /// The option `--fix` of `check` removes the unused imports.
 #[test]
 fn check_fix() {

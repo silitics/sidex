@@ -4,7 +4,8 @@
 ///
 /// Rustdoc compiles code blocks without a language as Rust code. Schemas are
 /// independent of the target language, so this function marks these blocks, whether
-/// they are fenced or indented, as `text`.
+/// they are fenced or indented, as `text`. The exception is indented code in list items
+/// and block quotes, which stays unchanged.
 pub fn rustdoc_text(docs: &str) -> String {
     let mut lines = Vec::new();
     let mut fence = None;
@@ -42,7 +43,7 @@ pub fn rustdoc_text(docs: &str) -> String {
             is_list = false;
         }
         fence = opened_fence(line);
-        if fence.is_some_and(|fence| line.trim() == fence) {
+        if fence.is_some_and(|fence| trim_quote(line) == fence) {
             lines.push(format!("{}text", line.trim_end()));
         } else {
             lines.push(line.to_owned());
@@ -66,20 +67,27 @@ fn close_indented_code(lines: &mut Vec<String>) {
 
 /// Returns the fence if `line` opens a fenced code block.
 fn opened_fence(line: &str) -> Option<&str> {
-    let line = line.trim_start();
+    let line = trim_quote(line);
     ['`', '~'].into_iter().find_map(|c| {
         let fence = &line[..line.len() - line.trim_start_matches(c).len()];
         (fence.len() >= 3 && !line[fence.len()..].contains('`')).then_some(fence)
     })
 }
 
+/// Removes the markers of block quotes and whitespace around `line`.
+fn trim_quote(line: &str) -> &str {
+    line.trim_start_matches(|c: char| c == '>' || c.is_whitespace())
+        .trim_end()
+}
+
 /// Whether `line` closes the code block that `fence` opened.
 fn closes_fence(line: &str, fence: &str) -> bool {
-    line.trim()
+    trim_quote(line)
         .strip_prefix(fence)
         .is_some_and(|rest| rest.chars().all(|c| fence.starts_with(c)))
 }
 
+/// Whether `line` starts with the marker of a list item.
 fn starts_list_item(line: &str) -> bool {
     let line = line.trim_start();
     let marker = line.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -102,6 +110,7 @@ mod tests {
     fn code_blocks_are_text() {
         for (docs, expected) in [
             ("```\na\n```\nb", "```text\na\n```\nb"),
+            ("> ```\n> a\n> ```\n> b", "> ```text\n> a\n> ```\n> b"),
             (
                 "~~~~\n```\n~~~~~\n\n    a",
                 "~~~~text\n```\n~~~~~\n\n```text\na\n```",

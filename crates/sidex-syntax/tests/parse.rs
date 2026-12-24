@@ -1,3 +1,5 @@
+//! Tests that parse schemas.
+
 use std::fs;
 use std::path::Path;
 

@@ -1107,6 +1107,7 @@ dependencies = [
  "sidex",
  "sidex-diagnostics",
  "sidex-ir",
+ "sidex-testing",
  "sidex-validate-expr",
 ]
 

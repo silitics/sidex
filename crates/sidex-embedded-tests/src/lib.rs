@@ -4,5 +4,6 @@
 //! checks that the generated code needs neither `std` nor `alloc`.
 
 #![no_std]
+#![allow(missing_docs, reason = "the test bundle has no documentation")]
 
 sidex_embedded::include_bundle!(pub json_test_bundle as generated);

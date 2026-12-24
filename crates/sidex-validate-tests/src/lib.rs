@@ -4,6 +4,8 @@
 //! `sidex-build-rs`. The generated types carry their rules in their shapes,
 //! which [`sidex::validation::validate`] checks.
 
+#![allow(missing_docs, reason = "the test bundle has no documentation")]
+
 sidex::include_bundle!(pub validate_tests);
 
 #[cfg(test)]

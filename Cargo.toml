@@ -4,7 +4,8 @@ members = ["crates/*"]
 
 # Each crate inherits these via `[lints] workspace = true`. Add lints here
 # rather than per-crate so the policy stays consistent across the workspace.
-[workspace.lints.clippy]
+[workspace.lints.rust]
+missing_docs = "warn"
 
 [workspace.package]
 # All crates share the release version and depend on each other exactly.

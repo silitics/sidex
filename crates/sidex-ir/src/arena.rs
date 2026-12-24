@@ -18,14 +18,6 @@ use crate::TypeVar;
 use crate::TypeVarIdx;
 
 impl Ir {
-    /// Append a source to the IR and return its index.
-    pub fn insert_source(&mut self, text: Option<String>, origin: Option<String>) -> SourceIdx {
-        let idx = SourceIdx(self.sources.len());
-        self.sources
-            .push(Source::new().with_text(text).with_origin(origin));
-        idx
-    }
-
     /// Append a bundle to the IR and return its index.
     pub fn insert_bundle(&mut self, bundle: Bundle) -> BundleIdx {
         let idx = BundleIdx(self.bundles.len());
