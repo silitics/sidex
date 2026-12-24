@@ -1,7 +1,7 @@
 //! Lexer for validation expressions.
 //!
-//! Validation expressions have their own lexer because they use operators such
-//! as `==` that are not tokens of the Sidex schema language.
+//! The intermediate representation contains expressions as text, so that
+//! generators can parse them without the schema.
 
 use crate::Error;
 use crate::ast::CmpOp;
@@ -13,7 +13,7 @@ pub enum Token {
     Underscore,
     /// An identifier other than `_`.
     Ident(String),
-    /// A number in the spelling of the source.
+    /// A number as in the source, but without leading zeros.
     Number(String),
     /// A string with its escapes resolved.
     String(String),
@@ -53,7 +53,7 @@ impl<'src> Lexer<'src> {
         if ch.is_ascii_digit() || (ch == '-' && self.rest[1..].starts_with(is_digit)) {
             return Ok(Some(self.number()));
         }
-        if ch == '_' || ch.is_ascii_alphabetic() {
+        if is_ident_char(ch) {
             return Ok(Some(self.ident()));
         }
         self.bump(ch);
@@ -78,8 +78,9 @@ impl<'src> Lexer<'src> {
 
     /// Consumes a number, whose first character may be a sign.
     fn number(&mut self) -> Token {
+        let sign = if self.eat('-') { "-" } else { "" };
+        while self.rest[1..].starts_with(is_digit) && self.eat('0') {}
         let start = self.rest;
-        self.eat('-');
         self.eat_while(is_digit);
         if let Some(fraction) = self.rest.strip_prefix('.')
             && fraction.starts_with(is_digit)
@@ -87,12 +88,13 @@ impl<'src> Lexer<'src> {
             self.bump('.');
             self.eat_while(is_digit);
         }
-        Token::Number(start[..start.len() - self.rest.len()].to_owned())
+        let digits = &start[..start.len() - self.rest.len()];
+        Token::Number(format!("{sign}{digits}"))
     }
 
     /// Consumes an identifier or the placeholder.
     fn ident(&mut self) -> Token {
-        match self.eat_while(|ch| ch == '_' || ch.is_ascii_alphanumeric()) {
+        match self.eat_while(is_ident_char) {
             "_" => Token::Underscore,
             ident => Token::Ident(ident.to_owned()),
         }
@@ -145,6 +147,11 @@ impl<'src> Lexer<'src> {
     }
 }
 
+/// Whether `ch` can occur in identifiers, which are the same as in schemas.
+fn is_ident_char(ch: char) -> bool {
+    ch == '_' || ch.is_alphanumeric()
+}
+
 fn is_digit(ch: char) -> bool {
     ch.is_ascii_digit()
 }
@@ -153,12 +160,17 @@ fn is_digit(ch: char) -> bool {
 mod tests {
     use super::*;
 
-    /// Numbers include their sign and fraction, but not a trailing dot.
+    /// Numbers include their sign and fraction, but neither a trailing dot nor leading
+    /// zeros.
     #[test]
     fn lexes_numbers() {
         let number = |text: &str| Token::Number(text.to_owned());
         assert_eq!(lex("-5 3.14").unwrap(), [number("-5"), number("3.14")]);
         assert_eq!(lex("1.").unwrap(), [number("1"), Token::Dot]);
+        assert_eq!(
+            lex("007 -00.50 0").unwrap(),
+            [number("7"), number("-0.50"), number("0")]
+        );
     }
 
     /// Strings resolve quotes and backslashes, and keep other escapes.

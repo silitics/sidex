@@ -3,6 +3,7 @@ import test from "node:test"
 
 import {
   Path,
+  byteCount,
   eq,
   holds,
   maxExclusive,
@@ -18,6 +19,7 @@ test("numeric keeps decimal integers exact and decodes non-finite floats", () =>
     ["0", 0n],
     ["-0", 0n],
     ["00042", 42n],
+    ["+42", 42n],
     ["9007199254740991", 9007199254740991n],
     ["9007199254740992", 9007199254740992n],
     ["9007199254740993", 9007199254740993n],
@@ -38,7 +40,6 @@ test("numeric keeps decimal integers exact and decodes non-finite floats", () =>
     undefined,
     {},
     "",
-    "+42",
     "1.5",
     "1e3",
     " 42",
@@ -137,6 +138,23 @@ test("holds compares chained mixed numeric representations without rounding", ()
     true,
   )
   assert.equal(holds([42, numeric("42")], [">="]), true)
+})
+
+test("holds stops at the first absent operand", () => {
+  assert.equal(holds([undefined, 1], ["<"]), true)
+  assert.equal(holds([1, null, 0], ["<", "<"]), true)
+  assert.equal(holds([2, 1, undefined], ["<", "<"]), false)
+})
+
+test("byteCount counts the encoded bytes", () => {
+  for (const [base64, count] of [
+    ["", 0],
+    ["AA==", 1],
+    ["AAA=", 2],
+    ["AAA", 2],
+    ["AAAA", 3],
+  ] as const)
+    assert.equal(byteCount(base64), count)
 })
 
 test("comparison helpers preserve NaN and infinity semantics", () => {

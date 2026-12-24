@@ -59,6 +59,7 @@ insta = { version = "1.21", features = ["glob"] }
 jiff = { version = "0.2", default-features = false, features = ["std"] }
 proc-macro2 = "1"
 regex = "1"
+regex-syntax = "0.8"
 semver = "1"
 quote = "1"
 rand = "0.8"

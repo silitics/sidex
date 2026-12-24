@@ -11,6 +11,7 @@
 //! Its paths and codes are the same as those reported by the Rust runtime.
 
 mod lower;
+mod pattern;
 
 use sidex_attrs_json::field_attrs;
 use sidex_attrs_json::record_type_attrs;
@@ -21,7 +22,6 @@ use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
 use self::lower::Subject;
-use self::lower::ValueKind;
 use self::lower::lower_rules;
 use super::Plugin;
 use crate::context::SchemaCtx;
@@ -67,14 +67,14 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
             continue;
         }
         let key = string_literal(&attrs.field_name(field, &field_attrs(field)?));
-        let kind = ValueKind::of(unit, &field.typ)?;
         let value_type = ctx.resolve_type(def, &field.typ);
         let value_steps = lower_rules(
             &rules,
             &Subject {
+                unit,
                 value: "__value",
                 path: "__path",
-                kind: &kind,
+                typ: &field.typ,
             },
         )?;
         field_validators.push(quote!(
@@ -92,9 +92,10 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
         let member_steps = lower_rules(
             &rules,
             &Subject {
+                unit,
                 value: &format!("__instance[{key}]"),
                 path: "__field_path",
-                kind: &kind,
+                typ: &field.typ,
             },
         )?;
         let condition = if field.is_optional {
@@ -119,9 +120,10 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
     let record_steps = lower_rules(
         &rules,
         &Subject {
+            unit,
             value: "__instance",
             path: "__path",
-            kind: &ValueKind::record(unit, def, record)?,
+            typ: &type_of(unit, def),
         },
     )?;
     let name = def.name.as_str();
@@ -140,6 +142,21 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
     ))
 }
 
+/// The type of values of `def`, whose type arguments are its own type variables.
+fn type_of(unit: &ir::Ir, def: &ir::Def) -> ir::Type {
+    let mut defs = unit.defs_of(def.schema);
+    let (idx, _) = defs
+        .find(|(_, other)| other.name.as_str() == def.name.as_str())
+        .expect("the schema should contain the definition");
+    let vars = (0..def.vars.len()).map(|idx| {
+        let var = ir::TypeVarType::new(ir::TypeVarIdx::from(idx));
+        ir::Type::new(ir::TypeKind::TypeVar(var))
+    });
+    let def_ref = ir::DefRef::new(unit[def.schema].bundle, def.schema, idx);
+    let instance = ir::InstanceType::new(def_ref).with_subst(vars.collect::<Vec<_>>());
+    ir::Type::new(ir::TypeKind::Instance(instance))
+}
+
 /// Generates `validate` and `tryNew` for a wrapper.
 fn wrapper_members(ctx: &SchemaCtx, def: &ir::Def, wrapper: &ir::WrapperTypeDef) -> Result<Code> {
     let rules = rules(&def.typed_attrs)?;
@@ -149,9 +166,10 @@ fn wrapper_members(ctx: &SchemaCtx, def: &ir::Def, wrapper: &ir::WrapperTypeDef)
     let steps = lower_rules(
         &rules,
         &Subject {
+            unit: ctx.bundle_ctx.unit,
             value: "__value",
             path: "__path",
-            kind: &ValueKind::of(ctx.bundle_ctx.unit, &wrapper.wrapped)?,
+            typ: &wrapper.wrapped,
         },
     )?;
     let name = def.name.as_str();

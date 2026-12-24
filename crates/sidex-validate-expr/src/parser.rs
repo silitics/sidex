@@ -3,10 +3,12 @@
 use std::iter::Peekable;
 use std::vec;
 
+use regex::Regex;
+
 use crate::Error;
 use crate::ast::CmpOp;
 use crate::ast::Expr;
-use crate::ast::Literal;
+use crate::ast::Operand;
 use crate::lexer::Token;
 use crate::lexer::lex;
 
@@ -28,74 +30,91 @@ struct Parser {
 
 impl Parser {
     fn expr(&mut self) -> Result<Expr, Error> {
-        let first = self.primary()?;
-        let mut operands = vec![first];
+        if let Some(Token::Ident(name)) = self.tokens.peek() {
+            if name != "matches" {
+                return Err(Error::new(format!(
+                    "Unknown function `{name}`. The only function is `matches(_, \"<pattern>\")`."
+                )));
+            }
+            self.tokens.next();
+            return self.matches();
+        }
+        let mut operands = vec![self.operand()?];
         let mut ops = Vec::new();
         while let Some(op) = self.eat_cmp_op() {
             ops.push(op);
-            operands.push(self.primary()?);
+            operands.push(self.operand()?);
         }
         if ops.is_empty() {
-            Ok(operands.remove(0))
-        } else {
-            Ok(Expr::Compare { operands, ops })
+            return Err(Error::new("Expected a comparison operator."));
         }
+        Ok(Expr::Compare { operands, ops })
     }
 
-    fn primary(&mut self) -> Result<Expr, Error> {
+    /// Parses the arguments of `matches`.
+    fn matches(&mut self) -> Result<Expr, Error> {
+        self.expect(&Token::LParen, "(")?;
+        let operand = match self.operand()? {
+            operand @ (Operand::Value | Operand::Member(_)) => operand,
+            Operand::Number(_) | Operand::String(_) => {
+                return Err(Error::new("The first argument of `matches` must be `_`."));
+            }
+        };
+        self.expect(&Token::Comma, ",")?;
+        let Some(Token::String(pattern)) = self.tokens.next() else {
+            return Err(Error::new(
+                "The second argument of `matches` must be a string.",
+            ));
+        };
+        // The `regex` crate defines which patterns are valid on every target. It rejects
+        // features such as lookaround, whose support differs by target.
+        if let Err(error) = Regex::new(&pattern) {
+            return Err(Error::new(format!(
+                "Invalid regex pattern `{pattern}`: {error}"
+            )));
+        }
+        self.expect(&Token::RParen, ")")?;
+        Ok(Expr::Matches { operand, pattern })
+    }
+
+    fn operand(&mut self) -> Result<Operand, Error> {
         match self.tokens.next() {
             Some(Token::Underscore) => self.member_chain(),
-            Some(Token::Number(number)) => Ok(Expr::Lit(Literal::Number(number))),
-            Some(Token::String(string)) => Ok(Expr::Lit(Literal::String(string))),
-            Some(Token::Ident(name)) if self.eat(&Token::LParen) => self.call(name),
-            Some(Token::Ident(name)) => {
-                Err(Error::new(format!(
-                    "Bare identifier `{name}` is not a valid expression. \
-                 Did you mean to call a function (e.g., `{name}(_)`)?"
-                )))
+            Some(Token::Number(number)) => {
+                if number.parse().is_ok_and(f64::is_finite) {
+                    Ok(Operand::Number(number))
+                } else {
+                    Err(Error::new("The number is too large."))
+                }
             }
-            Some(_) => Err(Error::new("Expected `_`, a literal, or a function call.")),
-            None => Err(Error::new("Expected an expression, found end of input.")),
+            Some(Token::String(string)) => Ok(Operand::String(string)),
+            Some(_) => Err(Error::new("Expected `_` or a literal.")),
+            None => Err(Error::new("Expected an operand, found end of input.")),
         }
     }
 
     /// Parses the members after a placeholder.
-    fn member_chain(&mut self) -> Result<Expr, Error> {
+    fn member_chain(&mut self) -> Result<Operand, Error> {
         let mut path = Vec::new();
-        while self.eat(&Token::Dot) {
-            match self.tokens.next() {
-                Some(Token::Ident(name)) => path.push(name),
-                Some(_) => return Err(Error::new("Expected an identifier after `.`.")),
-                None => return Err(Error::new("Expected field name after `.`.")),
-            }
+        while self.tokens.next_if_eq(&Token::Dot).is_some() {
+            let Some(Token::Ident(name)) = self.tokens.next() else {
+                return Err(Error::new("Expected a name after `.`."));
+            };
+            path.push(name);
         }
-        if path.is_empty() {
-            Ok(Expr::Underscore)
+        Ok(if path.is_empty() {
+            Operand::Value
         } else {
-            Ok(Expr::Member { path })
-        }
+            Operand::Member(path)
+        })
     }
 
-    /// Parses the arguments of a call after its opening parenthesis.
-    fn call(&mut self, name: String) -> Result<Expr, Error> {
-        let mut args = Vec::new();
-        if !self.eat(&Token::RParen) {
-            args.push(self.primary()?);
-            while self.eat(&Token::Comma) {
-                args.push(self.primary()?);
-            }
-            match self.tokens.next() {
-                Some(Token::RParen) => {}
-                Some(_) => return Err(Error::new("Expected `)`.")),
-                None => return Err(Error::new("Expected `)`, found end of input.")),
-            }
+    /// Consumes the next token, which must be `token`.
+    fn expect(&mut self, token: &Token, text: &str) -> Result<(), Error> {
+        match self.tokens.next_if_eq(token) {
+            Some(_) => Ok(()),
+            None => Err(Error::new(format!("Expected `{text}`."))),
         }
-        Ok(Expr::Call { name, args })
-    }
-
-    /// Consumes `token` if it is the next token.
-    fn eat(&mut self, token: &Token) -> bool {
-        self.tokens.next_if_eq(token).is_some()
     }
 
     /// Consumes a comparison operator if it is the next token.
@@ -115,42 +134,31 @@ mod tests {
     /// Each form of the grammar produces the corresponding expression.
     #[test]
     fn parses_expressions() {
-        let number = |text: &str| Expr::Lit(Literal::Number(text.to_owned()));
-        let string = |text: &str| Expr::Lit(Literal::String(text.to_owned()));
+        let number = |text: &str| Operand::Number(text.to_owned());
         let member = |path: &[&str]| {
-            Expr::Member {
-                path: path.iter().copied().map(str::to_owned).collect(),
-            }
+            let path = path.iter().copied().map(str::to_owned);
+            Operand::Member(path.collect())
         };
         for (source, expr) in [
-            ("_", Expr::Underscore),
-            ("_.user.email", member(&["user", "email"])),
             (
                 "0 <= _ < 100",
                 Expr::Compare {
-                    operands: vec![number("0"), Expr::Underscore, number("100")],
+                    operands: vec![number("0"), Operand::Value, number("100")],
                     ops: vec![CmpOp::Le, CmpOp::Lt],
                 },
             ),
             (
-                "_.min <= _.max",
+                "_.größe.min == \"a\"",
                 Expr::Compare {
-                    operands: vec![member(&["min"]), member(&["max"])],
-                    ops: vec![CmpOp::Le],
+                    operands: vec![member(&["größe", "min"]), Operand::String("a".to_owned())],
+                    ops: vec![CmpOp::Eq],
                 },
             ),
             (
-                r#"matches(_, "^[A-Z]+$")"#,
-                Expr::Call {
-                    name: "matches".to_owned(),
-                    args: vec![Expr::Underscore, string("^[A-Z]+$")],
-                },
-            ),
-            (
-                "now()",
-                Expr::Call {
-                    name: "now".to_owned(),
-                    args: Vec::new(),
+                r#"matches(_.code, "^[A-Z]+$")"#,
+                Expr::Matches {
+                    operand: member(&["code"]),
+                    pattern: "^[A-Z]+$".to_owned(),
                 },
             ),
         ] {
@@ -158,22 +166,48 @@ mod tests {
         }
     }
 
-    /// Syntax errors name what the parser expected.
+    /// Errors name what is wrong.
     #[test]
-    fn rejects_invalid_syntax() {
+    fn rejects_invalid_expressions() {
         for (source, message) in [
-            ("", "Expected an expression, found end of input."),
-            ("_ <=", "Expected an expression, found end of input."),
-            ("<= 5", "Expected `_`, a literal, or a function call."),
+            ("", "Expected an operand, found end of input."),
+            ("_", "Expected a comparison operator."),
+            ("_ <=", "Expected an operand, found end of input."),
+            ("<= 5", "Expected `_` or a literal."),
             ("_ <= 5 6", "Unexpected trailing token."),
-            ("_.", "Expected field name after `.`."),
-            ("_.5", "Expected an identifier after `.`."),
-            ("f(_", "Expected `)`, found end of input."),
-            ("f(_ 5", "Expected `)`."),
+            ("_ == matches", "Expected `_` or a literal."),
+            ("_.", "Expected a name after `.`."),
+            ("_.5 < 1", "Expected a name after `.`."),
+            (
+                "size(_)",
+                "Unknown function `size`. The only function is `matches(_, \"<pattern>\")`.",
+            ),
+            ("matches", "Expected `(`."),
+            ("matches(_", "Expected `,`."),
+            (
+                "matches(5, \"a\")",
+                "The first argument of `matches` must be `_`.",
+            ),
+            (
+                "matches(_, 5)",
+                "The second argument of `matches` must be a string.",
+            ),
+            ("matches(_, \"a\"", "Expected `)`."),
+            ("matches(_, \"a\") == 1", "Unexpected trailing token."),
         ] {
             assert_eq!(parse(source).unwrap_err().to_string(), message, "{source}");
         }
-        let error = parse("foo").unwrap_err().to_string();
-        assert!(error.starts_with("Bare identifier `foo`"), "{error}");
+        let error = parse(&format!("_ < 1{}", "0".repeat(400))).unwrap_err();
+        assert_eq!(error.to_string(), "The number is too large.");
+    }
+
+    /// Only patterns that the `regex` crate supports are valid.
+    #[test]
+    fn rejects_invalid_patterns() {
+        for pattern in ["^[A-Z+$", "(?=lookahead)"] {
+            let error = parse(&format!(r#"matches(_, "{pattern}")"#)).unwrap_err();
+            let message = error.to_string();
+            assert!(message.starts_with("Invalid regex pattern"), "{message}");
+        }
     }
 }

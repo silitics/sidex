@@ -7,9 +7,9 @@ use sidex_attrs_validate as validate_attrs;
 use sidex_attrs_validate::Rule;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
-use sidex_validate_expr as expr;
 use sidex_validate_expr::CmpOp;
 use sidex_validate_expr::Expr;
+use sidex_validate_expr::Operand;
 
 /// Generates the `with_rules` builder call for a definition or field, which is
 /// empty if the item has no rules.
@@ -25,7 +25,7 @@ pub(crate) fn builder(typed_attrs: &ir::TypedAttrs) -> Result<TokenStream> {
 /// Generates a validation rule.
 fn rule(rule: &Rule) -> Result<TokenStream> {
     let parsed = rule.parse()?;
-    let expr = lower_expr(&parsed).map_err(|reason| rule.unsupported(reason))?;
+    let expr = lower_expr(&parsed);
     let source = parsed.to_string();
     let message = rule
         .message
@@ -35,14 +35,10 @@ fn rule(rule: &Rule) -> Result<TokenStream> {
     Ok(quote! { ::sidex::validation::Rule::new(#source, #expr) #message #code })
 }
 
-/// Generates the expression of a rule or returns why it is unsupported.
-fn lower_expr(expr: &Expr) -> std::result::Result<TokenStream, &'static str> {
+fn lower_expr(expr: &Expr) -> TokenStream {
     match expr {
         Expr::Compare { operands, ops } => {
-            let operands = operands
-                .iter()
-                .map(lower_operand)
-                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let operands = operands.iter().map(lower_operand);
             let ops = ops.iter().map(|op| {
                 match op {
                     CmpOp::Lt => quote! { ::sidex::validation::CmpOp::Lt },
@@ -53,45 +49,36 @@ fn lower_expr(expr: &Expr) -> std::result::Result<TokenStream, &'static str> {
                     CmpOp::Gt => quote! { ::sidex::validation::CmpOp::Gt },
                 }
             });
-            Ok(quote! {
+            quote! {
                 ::sidex::validation::Expr::Compare {
                     operands: &[#(#operands),*],
                     ops: &[#(#ops),*],
                 }
-            })
+            }
         }
-        Expr::Call { name, args } if name == "matches" => {
-            let [operand, Expr::Lit(expr::Literal::String(pattern))] = args.as_slice() else {
-                return Err("expected `matches(<operand>, \"<pattern>\")`");
-            };
-            let operand = lower_operand(operand)?;
-            Ok(quote! {
+        Expr::Matches { operand, pattern } => {
+            let operand = lower_operand(operand);
+            quote! {
                 ::sidex::validation::Expr::Matches { operand: #operand, pattern: #pattern }
-            })
+            }
         }
-        _ => Err("expected a comparison or `matches`"),
     }
 }
 
-/// Generates an operand of a rule or returns why it is unsupported.
-fn lower_operand(operand: &Expr) -> std::result::Result<TokenStream, &'static str> {
+fn lower_operand(operand: &Operand) -> TokenStream {
     match operand {
-        Expr::Underscore => Ok(quote! { ::sidex::validation::Operand::Value }),
-        Expr::Member { path } => Ok(quote! { ::sidex::validation::Operand::Member(&[#(#path),*]) }),
-        Expr::Lit(expr::Literal::String(value)) => {
-            Ok(quote! { ::sidex::validation::Operand::String(#value) })
-        }
-        Expr::Lit(expr::Literal::Number(number)) => {
+        Operand::Value => quote! { ::sidex::validation::Operand::Value },
+        Operand::Member(path) => quote! { ::sidex::validation::Operand::Member(&[#(#path),*]) },
+        Operand::String(value) => quote! { ::sidex::validation::Operand::String(#value) },
+        Operand::Number(number) => {
             if let Ok(value) = number.parse() {
                 let value = Literal::i128_suffixed(value);
-                Ok(quote! { ::sidex::validation::Operand::Int(#value) })
-            } else if let Ok(value) = number.parse() {
-                let value = Literal::f64_suffixed(value);
-                Ok(quote! { ::sidex::validation::Operand::Float(#value) })
+                quote! { ::sidex::validation::Operand::Int(#value) }
             } else {
-                Err("invalid operand")
+                let value = number.parse().expect("the parser only accepts numbers");
+                let value = Literal::f64_suffixed(value);
+                quote! { ::sidex::validation::Operand::Float(#value) }
             }
         }
-        Expr::Call { .. } | Expr::Compare { .. } => Err("invalid operand"),
     }
 }

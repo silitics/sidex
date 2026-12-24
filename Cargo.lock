@@ -1421,6 +1421,7 @@ dependencies = [
 name = "sidex-gen-ts"
 version = "0.6.2"
 dependencies = [
+ "regex-syntax",
  "serde",
  "serde_json",
  "sidex",

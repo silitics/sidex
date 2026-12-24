@@ -59,10 +59,11 @@ impl Walker {
                     self.report("invalid", Cow::Owned(error.to_string()));
                 }
             }
-            (ShapeKind::Map(_, value), View::Map(map)) => {
+            (ShapeKind::Map(key_shape, value), View::Map(map)) => {
                 let result = map.each(&mut |key, entry| {
-                    json::with_map_key(&key, &mut |key| {
-                        self.within(PathSegment::Key(key.into()), |walker| {
+                    json::with_map_key(&key, &mut |name| {
+                        self.within(PathSegment::Key(name.into()), |walker| {
+                            walker.check(&key, key_shape());
                             walker.check(&entry, value());
                         });
                         Ok(())

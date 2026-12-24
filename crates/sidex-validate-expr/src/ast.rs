@@ -2,88 +2,67 @@
 
 use std::fmt;
 
-use regex::Regex;
-
-use crate::Error;
-
 /// A validation expression.
 ///
 /// The [`Display`][fmt::Display] implementation renders canonical source text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Expr {
-    /// The placeholder `_` for the validated value.
-    Underscore,
-    /// A member access `_.<a>.<b>` with at least one segment.
-    Member { path: Vec<String> },
-    /// A literal.
-    Lit(Literal),
-    /// A function call `name(arg, ...)`.
-    Call { name: String, args: Vec<Expr> },
     /// A chained comparison `a <= b < c` with one more operand than operators
     /// and at least one operator.
     Compare {
-        operands: Vec<Expr>,
+        /// The operands.
+        operands: Vec<Operand>,
+        /// The operators between the operands.
         ops: Vec<CmpOp>,
     },
-}
-
-impl Expr {
-    /// Checks that the pattern of a `matches` call is a valid regular
-    /// expression.
-    ///
-    /// The `regex` crate defines which patterns are valid on every target. It
-    /// rejects features such as lookaround, whose support differs by target.
-    pub fn check(&self) -> Result<(), Error> {
-        let Expr::Call { name, args } = self else {
-            return Ok(());
-        };
-        if name == "matches"
-            && let [_, Expr::Lit(Literal::String(pattern))] = args.as_slice()
-            && let Err(error) = Regex::new(pattern)
-        {
-            return Err(Error::new(format!(
-                "Invalid regex pattern `{pattern}`: {error}"
-            )));
-        }
-        Ok(())
-    }
+    /// A call `matches(<operand>, "<pattern>")`, which holds if the operand
+    /// contains a match of the pattern.
+    Matches {
+        /// The placeholder or a member.
+        operand: Operand,
+        /// The pattern in the syntax of the `regex` crate.
+        pattern: String,
+    },
 }
 
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Expr::Underscore => f.write_str("_"),
-            Expr::Member { path } => write!(f, "_.{}", path.join(".")),
-            Expr::Lit(Literal::Number(number)) => f.write_str(number),
-            Expr::Lit(Literal::String(string)) => write!(f, "{string:?}"),
-            Expr::Call { name, args } => {
-                write!(f, "{name}(")?;
-                for (idx, arg) in args.iter().enumerate() {
-                    if idx != 0 {
-                        f.write_str(", ")?;
-                    }
-                    arg.fmt(f)?;
-                }
-                f.write_str(")")
-            }
-            Expr::Compare { operands, ops } => {
+            Self::Compare { operands, ops } => {
                 operands[0].fmt(f)?;
                 for (op, operand) in ops.iter().zip(&operands[1..]) {
                     write!(f, " {op} {operand}")?;
                 }
                 Ok(())
             }
+            Self::Matches { operand, pattern } => write!(f, "matches({operand}, {pattern:?})"),
         }
     }
 }
 
-/// A literal in an expression.
+/// An operand of an expression.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Literal {
-    /// A number in the spelling of the source, which avoids lossy conversions.
+pub enum Operand {
+    /// The placeholder `_` for the validated value.
+    Value,
+    /// A member access `_.<a>.<b>` with at least one name.
+    Member(Vec<String>),
+    /// A finite number as in the source, but without leading zeros. This avoids
+    /// lossy conversions.
     Number(String),
     /// A string with its escapes resolved.
     String(String),
+}
+
+impl fmt::Display for Operand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value => f.write_str("_"),
+            Self::Member(path) => write!(f, "_.{}", path.join(".")),
+            Self::Number(number) => f.write_str(number),
+            Self::String(string) => write!(f, "{string:?}"),
+        }
+    }
 }
 
 /// A comparison operator.
@@ -139,20 +118,6 @@ impl fmt::Display for CmpOp {
 #[cfg(test)]
 mod tests {
     use crate::parse;
-
-    /// Only patterns that the `regex` crate supports pass the check.
-    #[test]
-    fn check_rejects_unsupported_patterns() {
-        for (source, valid) in [
-            (r#"matches(_, "^[A-Z]+$")"#, true),
-            (r#"matches(_, "^[A-Z+$")"#, false),
-            (r#"matches(_, "(?=lookahead)")"#, false),
-            ("0 <= _", true),
-        ] {
-            let result = parse(source).unwrap().check();
-            assert_eq!(result.is_ok(), valid, "{source}: {result:?}");
-        }
-    }
 
     /// Rendering normalizes whitespace and preserves everything else.
     #[test]

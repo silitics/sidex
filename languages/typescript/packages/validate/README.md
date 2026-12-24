@@ -1,15 +1,14 @@
 # @sidex/validate
 
 Runtime support for [Sidex](https://oss.silitics.com/sidex)'s validation
-extension. The TypeScript codegen emits calls into this package for every
+extension. The TypeScript generator emits calls of this package for every
 `#[validate(...)]` rule on a generated type.
 
 ## Usage
 
-This package is consumed by code generated from `.sidex` schemas. You
-typically don't import it directly. Schema authors declare validation
-rules in `.sidex` files, and the codegen emits validators that import
-from `@sidex/validate`:
+Generated code imports this package, so you typically don't import it
+directly. Declare the rules in your `.sidex` files and call the generated
+validators:
 
 ```ts
 import { CreateUserAction } from "./api/users"
@@ -20,13 +19,10 @@ if (report.errors.length > 0) {
 }
 ```
 
-A field-level validator returns a `ValidationReport` of zero or more
-`{ path, code, message }` errors rather than throwing. Multiple errors
-per call surface every problem at once, which is what UI forms want.
-The shape of `ValidationError`, the helper signatures, and the
-default-message vocabulary mirror the Rust runtime in `sidex-validate`
-exactly: a `(code, path)` tuple from a TypeScript driver and a Rust
-driver are byte-for-byte comparable.
+A validator returns a `ValidationReport` with all `{ path, code, message }`
+errors instead of throwing, so that forms can show every problem at once. The
+codes, paths, and default messages are the same as those of the module
+`sidex::validation` in Rust.
 
 Validators expect a typed value. Check incoming JSON first with the generated
 `is` or `check` methods, which use `@sidex/types`:

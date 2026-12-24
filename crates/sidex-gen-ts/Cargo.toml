@@ -24,6 +24,8 @@ sidex-attrs-json.workspace = true # PUBLIC
 # Required for parsing `validate` attributes.
 sidex-attrs-validate.workspace = true # PUBLIC
 sidex-validate-expr.workspace = true # PUBLIC
+# Required for translating the patterns of `validate` attributes.
+regex-syntax.workspace = true
 # Required for parsing `deprecated` / `unstable` / `since` attributes.
 sidex-attrs-api.workspace = true # PUBLIC
 # Required for deserializing the backend configuration.

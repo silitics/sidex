@@ -32,25 +32,17 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// Parses and checks the rule's expression.
+    /// Parses the rule's expression.
     pub fn parse(&self) -> Result<Expr> {
-        let expr = sidex_validate_expr::parse(&self.source)
-            .map_err(|error| self.invalid("expression", &error.to_string()))?;
-        expr.check()
-            .map_err(|error| self.invalid("rule", &error.to_string()))?;
-        Ok(expr)
+        sidex_validate_expr::parse(&self.source).map_err(|error| self.error(&error.to_string()))
     }
 
-    /// Creates an error for a rule that a generator cannot lower.
-    pub fn unsupported(&self, reason: &str) -> Box<Diagnostic> {
-        self.invalid("rule", reason)
-    }
-
-    /// Creates an error naming the invalid `part` of the attribute.
-    fn invalid(&self, part: &str, reason: &str) -> Box<Diagnostic> {
+    /// Creates an error for a rule that is invalid or that a generator does not
+    /// support.
+    pub fn error(&self, reason: &str) -> Box<Diagnostic> {
         let source = self.source.trim();
         Box::new(
-            Diagnostic::error(format!("Invalid `#[validate]` {part} `{source}`: {reason}"))
+            Diagnostic::error(format!("Invalid `#[validate]` rule `{source}`: {reason}"))
                 .with_labeled_span(self.span.clone(), "in this rule"),
         )
     }

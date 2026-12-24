@@ -38,3 +38,40 @@ record Interval {
     min_value: i64,
     max_value: i64,
 }
+
+#[validate({ _.owner.name.size <= 5 })]
+#[validate({ _.start < _.end < 100 })]
+#[validate({ _.step.size <= 10 })]
+record Range {
+    owner?: Owner,
+    #[json(inline)]
+    step: Step,
+    start: i32,
+    end?: i32,
+}
+
+record Step {
+    size: u32,
+}
+
+record Owner {
+    #[json(name = "full-name")]
+    name: string,
+}
+
+record Blob {
+    #[validate({ _.size == 3 })]
+    data: bytes,
+}
+
+#[validate({ matches(_, "^.$") })]
+wrapper Character: string
+
+#[validate({ matches(_, "^\\p{Lu}+$") })]
+wrapper Uppercase: string
+
+#[validate({ matches(_, "^\\d+$") })]
+wrapper Digits: string
+
+#[validate({ matches(_, "\\A[\\w-]+\\z") })]
+wrapper Word: string

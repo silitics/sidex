@@ -20,15 +20,24 @@ record(
 )
 record("custom code", data.CodeOnly.validate({ code: "lower" }))
 
-for (const [name, value] of [
-  ["wrapper", "a"],
-  ["wrapper with an empty value", ""],
+for (const [name, wrapper, value] of [
+  ["wrapper", data.Slug, "a"],
+  ["wrapper with an empty value", data.Slug, ""],
+  ["character outside the basic plane", data.Character, "\u{1f600}"],
+  ["carriage return", data.Character, "\r"],
+  ["newline", data.Character, "\n"],
+  ["uppercase umlauts", data.Uppercase, "\u00c4\u00d6"],
+  ["lowercase umlauts", data.Uppercase, "\u00e4\u00f6"],
+  ["Arabic digits", data.Digits, "\u0663"],
+  ["letters instead of digits", data.Digits, "a"],
+  ["word with umlauts", data.Word, "\u00e4-b"],
+  ["two words", data.Word, "a b"],
 ] as const) {
-  const slug = data.Slug.tryNew(value)
-  if (slug.ok) {
+  const result = wrapper.tryNew(value)
+  if (result.ok) {
     violations[name] = []
   } else {
-    record(name, slug.report)
+    record(name, result.report)
   }
 }
 
@@ -77,5 +86,31 @@ record(
   "wrapped interval in the wrong order",
   data.Bounds.validate(interval as data.Bounds),
 )
+
+// Rules ignore comparisons with absent fields.
+const range = { start: 1, size: 1 } as unknown as data.Range
+record("range without optional fields", data.Range.validate(range))
+record(
+  "range in the wrong order",
+  data.Range.validate({ ...range, end: 0 } as unknown as data.Range),
+)
+record(
+  "range with a large step",
+  data.Range.validate({ ...range, size: 11 } as unknown as data.Range),
+)
+record(
+  "range with a long owner",
+  data.Range.validate({
+    ...range,
+    owner: { "full-name": "abcdef" },
+  } as unknown as data.Range),
+)
+
+for (const [name, value] of [
+  ["blob", "AAAA"],
+  ["blob with a wrong size", "AA=="],
+] as const) {
+  record(name, data.Blob.validate({ data: value } as unknown as data.Blob))
+}
 
 console.log(JSON.stringify(violations))
