@@ -1,0 +1,5 @@
+[bundle]
+name = "names"
+version = "0.0.0"
+description = "Schemas with names that have a meaning in Python."
+authors = ["Silitics GmbH <info@silitics.com>"]

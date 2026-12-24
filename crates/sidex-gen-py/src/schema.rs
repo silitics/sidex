@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use sidex_codegen::Code;
 use sidex_codegen::quote;
+use sidex_gen::diagnostics::Diagnostic;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
@@ -11,6 +12,7 @@ use crate::context::SchemaCtx;
 use crate::context::schema_alias;
 use crate::opaque;
 use crate::record;
+use crate::syntax::def_name;
 use crate::syntax::doc_comment;
 use crate::syntax::py_ident;
 use crate::syntax::subscript;
@@ -19,20 +21,16 @@ use crate::variant;
 
 /// Generates the module for the schema.
 pub(crate) fn generate(ctx: &SchemaCtx) -> Result<Code> {
+    check_names(ctx)?;
     let mut vars = Vec::new();
     for var in ctx.defs().flat_map(type_vars) {
         if !vars.contains(&var) {
             vars.push(var);
         }
     }
-    let typing_names = if vars.is_empty() {
-        "Annotated, Literal, TYPE_CHECKING, Union"
-    } else {
-        "Annotated, Generic, Literal, TYPE_CHECKING, TypeVar, Union"
-    };
     let type_vars = vars
         .iter()
-        .map(|var| quote!("@var = TypeVar(\"@var\")"))
+        .map(|var| quote!("@var = _typing.TypeVar(\"@var\")"))
         .collect();
     let preamble = [
         sibling_imports(ctx),
@@ -48,7 +46,7 @@ pub(crate) fn generate(ctx: &SchemaCtx) -> Result<Code> {
         .partition(|def| matches!(def.kind, ir::DefKind::VariantType(_)));
     let mut defs = Vec::new();
     for def in others.into_iter().chain(variants) {
-        defs.extend(generate_def(ctx, def)?);
+        defs.push(generate_def(ctx, def)?);
     }
 
     Ok(quote!(
@@ -57,7 +55,7 @@ pub(crate) fn generate(ctx: &SchemaCtx) -> Result<Code> {
 
         from __future__ import annotations
 
-        from typing import @typing_names  # noqa: F401
+        import typing as _typing  # noqa: F401
 
         import pydantic  # noqa: F401
         import pydantic_core  # noqa: F401
@@ -69,20 +67,51 @@ pub(crate) fn generate(ctx: &SchemaCtx) -> Result<Code> {
     ))
 }
 
+/// Checks that the names in the module are distinct.
+fn check_names(ctx: &SchemaCtx) -> Result<()> {
+    let mut names = BTreeSet::new();
+    for def in ctx.defs() {
+        let mut def_names = vec![def_name(def)];
+        if let ir::DefKind::VariantType(variant) = &def.kind {
+            def_names.extend(variant::class_names(def, variant)?);
+        }
+        for name in def_names {
+            if !names.insert(name.clone()) {
+                let message = format!("The name `{name}` is ambiguous in Python.");
+                return Err(Box::new(Diagnostic::error(message).with_labeled_span(
+                    def.span.clone(),
+                    "conflicts with another definition",
+                )));
+            }
+        }
+    }
+    let vars = ctx
+        .defs()
+        .flat_map(type_vars)
+        .find(|&var| names.contains(var));
+    match vars {
+        Some(var) => {
+            let message = format!("The name of the type variable `{var}` is ambiguous in Python.");
+            Err(Box::new(Diagnostic::error(message)))
+        }
+        None => Ok(()),
+    }
+}
+
 /// Generates the code for a definition, which starts with two blank lines.
-fn generate_def(ctx: &SchemaCtx, def: &ir::Def) -> Result<Option<Code>> {
+fn generate_def(ctx: &SchemaCtx, def: &ir::Def) -> Result<Code> {
     match &def.kind {
-        ir::DefKind::TypeAlias(alias) => type_alias(ctx, def, &alias.aliased).map(Some),
-        ir::DefKind::WrapperType(wrapper) => type_alias(ctx, def, &wrapper.wrapped).map(Some),
+        ir::DefKind::TypeAlias(alias) => type_alias(ctx, def, &alias.aliased),
+        ir::DefKind::WrapperType(wrapper) => type_alias(ctx, def, &wrapper.wrapped),
         ir::DefKind::OpaqueType(_) => opaque::generate(ctx, def),
-        ir::DefKind::RecordType(record) => record::generate(ctx, def, record).map(Some),
-        ir::DefKind::VariantType(variant) => variant::generate(ctx, def, variant).map(Some),
+        ir::DefKind::RecordType(record) => record::generate(ctx, def, record),
+        ir::DefKind::VariantType(variant) => variant::generate(ctx, def, variant),
     }
 }
 
 /// Generates `def` as an alias of the type `typ`.
 fn type_alias(ctx: &SchemaCtx, def: &ir::Def, typ: &ir::Type) -> Result<Code> {
-    let name = def.name.as_str();
+    let name = def_name(def);
     let params = subscript(&type_vars(def));
     let typ = ctx.resolve_type(def, typ);
     let docs = doc_comment(ctx.unit, def)?;
@@ -126,7 +155,7 @@ fn sibling_imports(ctx: &SchemaCtx) -> Option<Code> {
     Some(quote!(
         r#"
 
-        if TYPE_CHECKING:
+        if _typing.TYPE_CHECKING:
             @(@imports)*"#
     ))
 }

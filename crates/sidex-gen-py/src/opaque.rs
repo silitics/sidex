@@ -11,6 +11,7 @@ use sidex_gen::ir;
 
 use crate::config::OpaqueLowering;
 use crate::context::SchemaCtx;
+use crate::syntax::def_name;
 use crate::syntax::doc_comment;
 use crate::syntax::docstring;
 
@@ -23,14 +24,12 @@ enum OpaqueType {
 }
 
 /// Generates the class or type alias for the opaque type `def`.
-///
-/// Returns `None` if the definition declares neither a Python nor a JSON type.
-pub(crate) fn generate(ctx: &SchemaCtx, def: &ir::Def) -> Result<Option<Code>> {
-    let name = def.name.as_str();
+pub(crate) fn generate(ctx: &SchemaCtx, def: &ir::Def) -> Result<Code> {
+    let name = def_name(def);
     Ok(match opaque_type(ctx.cfg.opaque_lowering, def)? {
-        Some(OpaqueType::Subclass(base)) => {
+        OpaqueType::Subclass(base) => {
             let docstring = docstring(ctx.unit, def)?;
-            Some(quote!(
+            quote!(
                 r#"
 
 
@@ -40,20 +39,19 @@ pub(crate) fn generate(ctx: &SchemaCtx, def: &ir::Def) -> Result<Option<Code>> {
                     def __get_pydantic_core_schema__(cls, source_type: type, handler: pydantic.GetCoreSchemaHandler) -> pydantic_core.CoreSchema:
                         return handler(@base)
                 "#
-            ))
+            )
         }
-        Some(OpaqueType::Alias(aliased)) => {
+        OpaqueType::Alias(aliased) => {
             let docs = doc_comment(ctx.unit, def)?;
-            Some(quote!(
+            quote!(
                 r#"
 
 
                 @(@docs)*
                 type @name = @aliased
                 "#
-            ))
+            )
         }
-        None => None,
     })
 }
 
@@ -73,43 +71,34 @@ pub(crate) fn imported_modules(ctx: &SchemaCtx) -> Result<BTreeSet<String>> {
 }
 
 /// Determines the Python type of the opaque type `def`.
-fn opaque_type(lowering: OpaqueLowering, def: &ir::Def) -> Result<Option<OpaqueType>> {
+///
+/// The type admits any JSON value if the definition does not declare a type.
+fn opaque_type(lowering: OpaqueLowering, def: &ir::Def) -> Result<OpaqueType> {
     if lowering == OpaqueLowering::Native
         && let Some(typ) = py_opaque_type_attrs(def)?.typ
     {
-        return Ok(Some(OpaqueType::Subclass(typ)));
+        return Ok(OpaqueType::Subclass(typ));
     }
-    let Some(union) = sidex_attrs_json::opaque_type_attrs(def)?.typ else {
-        return Ok(match lowering {
-            OpaqueLowering::Native => None,
-            OpaqueLowering::Json => Some(json_type(JsonType::Any)),
-        });
+    let types = match sidex_attrs_json::opaque_type_attrs(def)?.typ {
+        Some(union) => union.types.into_iter().collect(),
+        None => vec![JsonType::Any],
     };
-    let mut types = union.types.into_iter().map(json_type).collect::<Vec<_>>();
-    if types.len() == 1 {
-        return Ok(types.pop());
+    if let [JsonType::String | JsonType::Number] = types[..] {
+        return Ok(OpaqueType::Subclass(json_type(types[0]).to_owned()));
     }
-    let members = types
-        .into_iter()
-        .map(|typ| {
-            match typ {
-                OpaqueType::Subclass(expr) | OpaqueType::Alias(expr) => expr,
-            }
-        })
-        .collect::<Vec<_>>();
-    Ok(Some(OpaqueType::Alias(members.join(" | "))))
+    let types = types.into_iter().map(json_type).collect::<Vec<_>>();
+    Ok(OpaqueType::Alias(types.join(" | ")))
 }
 
 /// The Python type for a JSON type.
-fn json_type(typ: JsonType) -> OpaqueType {
+fn json_type(typ: JsonType) -> &'static str {
     match typ {
-        JsonType::String => OpaqueType::Subclass("str".to_owned()),
-        JsonType::Number => OpaqueType::Subclass("float".to_owned()),
-        // Python does not allow deriving from `bool`.
-        JsonType::Boolean => OpaqueType::Subclass("int".to_owned()),
-        JsonType::Object => OpaqueType::Alias("dict[str, pydantic.JsonValue]".to_owned()),
-        JsonType::Array => OpaqueType::Alias("list[pydantic.JsonValue]".to_owned()),
-        JsonType::Null => OpaqueType::Alias("None".to_owned()),
-        JsonType::Any => OpaqueType::Alias("pydantic.JsonValue".to_owned()),
+        JsonType::String => "str",
+        JsonType::Number => "float",
+        JsonType::Boolean => "_sidex.Bool",
+        JsonType::Object => "dict[str, pydantic.JsonValue]",
+        JsonType::Array => "list[pydantic.JsonValue]",
+        JsonType::Null => "None",
+        JsonType::Any => "pydantic.JsonValue",
     }
 }

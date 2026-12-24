@@ -16,7 +16,7 @@ import datetime
 import math
 import re
 import uuid
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, NoReturn, cast
 
 import pydantic
 import pydantic_core
@@ -134,7 +134,7 @@ _MAX_SAFE_INTEGER = 2**53 - 1
 
 def _int64(value: object) -> object:
     if isinstance(value, str):
-        if not re.fullmatch("-?[0-9]+", value):
+        if not re.fullmatch("[+-]?[0-9]+", value):
             raise ValueError("expected an integer or a decimal string")
         return int(value)
     return value
@@ -208,7 +208,7 @@ U16 = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0, le=2**16 - 1)]
 
 U32 = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0, le=2**32 - 1)]
 
-Idx = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0)]
+Idx = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0, le=2**64 - 1)]
 
 I64 = Annotated[
     int,
@@ -297,3 +297,11 @@ Timestamp = Annotated[
 Date = datetime.date
 
 Json = pydantic.JsonValue
+
+
+def _reject(value: object) -> NoReturn:
+    raise ValueError("the variant has no cases")
+
+
+# Pydantic does not support the type without a validator.
+Never = Annotated[NoReturn, pydantic.PlainValidator(_reject)]

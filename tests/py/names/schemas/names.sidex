@@ -1,0 +1,37 @@
+record Literal {
+    #[json(name = "list")]
+    list?: [string],
+    dict: [string: string],
+    model_config: bool,
+    _hidden: u8,
+    user_name: string,
+    #[json(name = "userName2")]
+    userName: string,
+    none?: None,
+}
+
+record None {
+    class: string,
+}
+
+record point {
+    point?: point,
+}
+
+#[json(tag = "@type")]
+variant Event {
+    Created: Created,
+    Renamed: string,
+}
+
+record Created {
+    type_: string,
+    payload: string,
+}
+
+variant Never {}
+
+opaque Anything
+
+#[json(type = "boolean")]
+opaque Flag

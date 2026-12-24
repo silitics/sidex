@@ -7,6 +7,8 @@
 use sidex_gen::ir;
 
 use crate::config::Config;
+use crate::syntax::AttrNames;
+use crate::syntax::def_name;
 use crate::syntax::py_ident;
 use crate::syntax::subscript;
 
@@ -53,6 +55,23 @@ impl<'cx> SchemaCtx<'cx> {
         }
     }
 
+    /// Creates an allocator for the attributes of a class with the given other
+    /// members.
+    ///
+    /// An attribute hides names in the annotations of its class, so the allocator
+    /// avoids the names that the annotations in the module start with.
+    pub(crate) fn attr_names(&self, members: &[&str]) -> AttrNames {
+        let exprs = self
+            .instances()
+            .into_iter()
+            .map(|instance| self.def_expr(instance.def));
+        let used = exprs.map(|expr| {
+            let end = expr.find(|c: char| !c.is_alphanumeric() && c != '_');
+            expr[..end.unwrap_or(expr.len())].to_owned()
+        });
+        AttrNames::new(used.chain(members.iter().copied().map(str::to_owned)))
+    }
+
     /// The Python type that the configuration maps a definition to.
     pub(crate) fn mapped_type(&self, def_ref: ir::DefRef) -> Option<&'cx str> {
         let path = self.unit.def_path(&self.unit[def_ref]).to_string();
@@ -70,10 +89,10 @@ impl<'cx> SchemaCtx<'cx> {
         if let Some(mapped) = self.mapped_type(def_ref) {
             return mapped.to_owned();
         }
-        let def = self.unit[def_ref].name.as_str();
+        let def = def_name(&self.unit[def_ref]);
         let schema = &self.unit[def_ref.schema].name;
         if def_ref.schema == self.schema_idx {
-            def.to_owned()
+            def
         } else if def_ref.bundle == self.bundle_idx {
             format!("{}.{def}", schema_alias(schema))
         } else {

@@ -1,5 +1,7 @@
 //! Python syntax for names, literals, documentation, and generics.
 
+use std::collections::BTreeSet;
+
 use sidex_attrs_api::render_doc_prelude;
 use sidex_attrs_api::render_group_prelude;
 use sidex_attrs_api::stability_of;
@@ -23,9 +25,73 @@ pub(crate) fn py_ident(name: &str) -> String {
     }
 }
 
-/// The name of the Python attribute for `name`.
-pub(crate) fn attr_name(name: &str) -> String {
-    py_ident(&to_snake_case(name))
+/// The name of the class or type alias for `def`.
+///
+/// It ends with `_` if it is a keyword or would hide a name that generated
+/// modules use.
+pub(crate) fn def_name(def: &ir::Def) -> String {
+    let name = def.name.as_str();
+    if is_used_by_generated_code(name) {
+        format!("{name}_")
+    } else {
+        py_ident(name)
+    }
+}
+
+/// Allocates distinct names for the attributes of a class.
+pub(crate) struct AttrNames {
+    taken: BTreeSet<String>,
+}
+
+impl AttrNames {
+    /// Creates an allocator that avoids the given names.
+    pub(crate) fn new(taken: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            taken: taken.into_iter().collect(),
+        }
+    }
+
+    /// Allocates the name for `name`, which is an arbitrary string.
+    ///
+    /// The name ends with as many `_` as necessary to make it distinct.
+    pub(crate) fn allocate(&mut self, name: &str) -> String {
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let name = to_snake_case(&name.replace(|c| !is_part(c), "_"));
+        // Pydantic ignores attributes with a leading underscore.
+        let name = name.trim_start_matches('_');
+        let mut name = if name.starts_with(|c: char| c.is_alphabetic()) {
+            py_ident(name)
+        } else {
+            format!("field_{name}")
+        };
+        // An attribute hides names in the annotations of the class.
+        while name == "model_config"
+            || is_used_by_generated_code(&name)
+            || self.taken.contains(&name)
+        {
+            name.push('_');
+        }
+        self.taken.insert(name.clone());
+        name
+    }
+}
+
+/// Whether generated modules use `name` for something else than a definition.
+fn is_used_by_generated_code(name: &str) -> bool {
+    matches!(
+        name,
+        "bool"
+            | "classmethod"
+            | "dict"
+            | "float"
+            | "frozenset"
+            | "list"
+            | "object"
+            | "pydantic"
+            | "pydantic_core"
+            | "str"
+            | "type"
+    )
 }
 
 /// The string literal for `value`.
@@ -53,7 +119,7 @@ pub(crate) fn generic_base(vars: &[&str]) -> String {
     if vars.is_empty() {
         String::new()
     } else {
-        format!(", Generic{}", subscript(vars))
+        format!(", _typing.Generic{}", subscript(vars))
     }
 }
 
@@ -98,6 +164,7 @@ fn docstring_literal(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::AttrNames;
     use super::docstring_literal;
 
     /// Backslashes, triple quotes, and a final quote do not end the docstring.
@@ -112,6 +179,26 @@ mod tests {
             ),
         ] {
             assert_eq!(docstring_literal(text), literal);
+        }
+    }
+
+    /// Attributes have valid and distinct names that Pydantic does not ignore.
+    #[test]
+    fn attribute_names() {
+        let mut names = AttrNames::new(["payload".to_owned()]);
+        for (name, allocated) in [
+            ("userName", "user_name"),
+            ("user_name", "user_name_"),
+            ("payload", "payload_"),
+            ("class", "class_"),
+            ("list", "list_"),
+            ("model_config", "model_config_"),
+            ("@type", "type_"),
+            ("_id", "id"),
+            ("1st", "field_1_st"),
+            ("", "field_"),
+        ] {
+            assert_eq!(names.allocate(name), allocated, "{name}");
         }
     }
 }

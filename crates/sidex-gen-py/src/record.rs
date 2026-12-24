@@ -9,7 +9,7 @@ use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
 use crate::context::SchemaCtx;
-use crate::syntax::attr_name;
+use crate::syntax::def_name;
 use crate::syntax::doc_text;
 use crate::syntax::docstring;
 use crate::syntax::generic_base;
@@ -18,15 +18,15 @@ use crate::syntax::type_vars;
 
 /// Generates the model for the record `def`.
 pub(crate) fn generate(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) -> Result<Code> {
-    let name = def.name.as_str();
+    let name = def_name(def);
     let generic_base = generic_base(&type_vars(def));
     let docstring = docstring(ctx.unit, def)?;
     let attrs = record_type_attrs(def)?;
     let fields = record
         .fields
         .iter()
-        .map(|field| {
-            let name = attr_name(field.name.as_str());
+        .zip(attr_names(ctx, record))
+        .map(|(field, name)| {
             let typ = ctx.resolve_type(def, &field.typ);
             record_field(field, &attrs, &name, &typ)
         })
@@ -42,6 +42,15 @@ pub(crate) fn generate(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDe
             @(@fields)*
         "#
     ))
+}
+
+/// The names of the attributes for the fields of a record.
+pub(crate) fn attr_names(ctx: &SchemaCtx, record: &ir::RecordTypeDef) -> Vec<String> {
+    let mut names = ctx.attr_names(&[]);
+    let fields = record.fields.iter();
+    fields
+        .map(|field| names.allocate(field.name.as_str()))
+        .collect()
 }
 
 /// Generates the attribute `name` of type `typ` for a field of a record with the
