@@ -1,6 +1,7 @@
 //! Name resolution.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::ptr;
 
 use sidex_diagnostics::Diagnostic;
@@ -15,6 +16,18 @@ pub(crate) struct Scope<'p> {
     program: &'p Program,
     bundle: ir::BundleIdx,
     names: BTreeMap<String, ImportTarget>,
+    /// The names that several wildcards import with different meanings.
+    ambiguous_names: BTreeSet<String>,
+}
+
+/// The names that a schema imports.
+#[derive(Default)]
+struct Imports {
+    explicit: BTreeMap<String, ImportTarget>,
+    /// The names that wildcards import.
+    implicit: BTreeMap<String, ImportTarget>,
+    /// The implicit names with different meanings.
+    ambiguous_names: BTreeSet<String>,
 }
 
 /// A path that does not resolve.
@@ -30,18 +43,27 @@ impl<'p> Scope<'p> {
     /// Creates the scope of `schema` and reports its imports that do not resolve.
     ///
     /// If a name has multiple meanings, definitions of the schema have precedence over
-    /// imports, earlier imports over later ones, and imports over built-in types.
+    /// imports, explicit imports over wildcards, and imports over built-in types. The
+    /// order of the imports does not matter.
     pub(crate) fn new(program: &'p Program, schema: ir::SchemaIdx) -> Self {
         let mut scope = Self {
             program,
             bundle: program[schema].bundle,
             names: BTreeMap::new(),
+            ambiguous_names: BTreeSet::new(),
         };
-        scope.insert_members(&ImportTarget::Schema(schema));
+        let mut imports = Imports::default();
         for import in &program[schema].imports {
-            scope.insert_import(import);
+            scope.resolve_import(import, &mut imports);
         }
-        scope.insert_members(&ImportTarget::Schema(program.builtins()));
+        scope.insert_all(scope.members(&ImportTarget::Schema(schema)));
+        scope.insert_all(imports.explicit);
+        imports
+            .ambiguous_names
+            .retain(|name| !scope.names.contains_key(name));
+        scope.ambiguous_names = imports.ambiguous_names;
+        scope.insert_all(imports.implicit);
+        scope.insert_all(scope.members(&ImportTarget::Schema(program.builtins())));
         scope
     }
 
@@ -61,6 +83,13 @@ impl<'p> Scope<'p> {
         let Some((first, rest)) = segments.split_first() else {
             panic!("paths should have at least one segment");
         };
+        if self.ambiguous_names.contains(*first) {
+            return Err(Unresolved {
+                segment: 0,
+                message: format!("Several imports with `*` contain `{first}`."),
+                help: Some("Import the one to use without `*`.".to_owned()),
+            });
+        }
         let Some(target) = self.names.get(*first) else {
             return Err(Unresolved {
                 segment: 0,
@@ -68,7 +97,7 @@ impl<'p> Scope<'p> {
                 help: Some("Define it in this schema or import it.".to_owned()),
             });
         };
-        let resolved = self.resolve_members(Some(target.clone()), rest);
+        let resolved = self.resolve_members(Some(*target), rest);
         resolved.map_err(|error| {
             Unresolved {
                 segment: error.segment + 1,
@@ -77,7 +106,8 @@ impl<'p> Scope<'p> {
         })
     }
 
-    fn insert_import(&mut self, import: &ast::Import) {
+    /// Resolves the paths of `import` and reports the ones that do not resolve.
+    fn resolve_import(&self, import: &ast::Import, imports: &mut Imports) {
         let mut last_unresolved = None;
         for path in import.paths() {
             let start = (!path.is_absolute).then_some(ImportTarget::Bundle(self.bundle));
@@ -100,34 +130,58 @@ impl<'p> Scope<'p> {
                         .with_labeled_span(Some(def.span.clone()), "this is a definition")
                         .emit();
                 }
-                (Some(name), _) if !path.is_wildcard => self.insert(name.as_str(), target),
-                _ => self.insert_members(&target),
+                (Some(name), _) if !path.is_wildcard => {
+                    let explicit = imports.explicit.entry(name.as_str().to_owned());
+                    if *explicit.or_insert(target) != target {
+                        let message = format!("Different imports have the name `{name}`.");
+                        Diagnostic::error(message)
+                            .with_labeled_span(Some(name.span.clone()), "imported again")
+                            .with_help("Import the schemas instead and use qualified names.")
+                            .emit();
+                    }
+                }
+                _ => {
+                    for (name, target) in self.members(&target) {
+                        let implicit = imports.implicit.entry(name.clone());
+                        if *implicit.or_insert(target) != target {
+                            imports.ambiguous_names.insert(name);
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// Inserts everything that a bundle or schema contains.
-    fn insert_members(&mut self, target: &ImportTarget) {
+    /// Everything that a bundle or schema contains.
+    ///
+    /// If several definitions have the same name, which is an error, this includes the
+    /// first one.
+    fn members(&self, target: &ImportTarget) -> BTreeMap<String, ImportTarget> {
         let program = self.program;
         match target {
             ImportTarget::Bundle(bundle) => {
-                for (name, &schema) in &program[*bundle].schemas {
-                    self.insert(name, ImportTarget::Schema(schema));
-                }
+                let schemas = program[*bundle].schemas.iter();
+                schemas
+                    .map(|(name, &schema)| (name.clone(), ImportTarget::Schema(schema)))
+                    .collect()
             }
             ImportTarget::Schema(schema) => {
-                for &def in &program[*schema].defs {
-                    let name = program.def(def).ast.name.as_str();
-                    self.insert(name, ImportTarget::Def(program.def_ref(def)));
-                }
+                let defs = program[*schema].defs.iter().rev();
+                defs.map(|&def| {
+                    let name = program.def(def).ast.name.to_string();
+                    (name, ImportTarget::Def(program.def_ref(def)))
+                })
+                .collect()
             }
-            ImportTarget::Def(_) => {}
+            ImportTarget::Def(_) => BTreeMap::new(),
         }
     }
 
-    /// Inserts a name unless it already has a meaning.
-    fn insert(&mut self, name: &str, target: ImportTarget) {
-        self.names.entry(name.to_owned()).or_insert(target);
+    /// Inserts the names that do not have a meaning yet.
+    fn insert_all(&mut self, names: BTreeMap<String, ImportTarget>) {
+        for (name, target) in names {
+            self.names.entry(name).or_insert(target);
+        }
     }
 
     /// Resolves a path relative to `start`, or relative to the dependencies of the
@@ -206,11 +260,15 @@ impl Unresolved {
 
     /// Reports the error at `segment`, which is the one that does not resolve.
     pub(crate) fn report(self, segment: &ast::Identifier) {
-        let mut diagnostic = Diagnostic::error(self.message)
-            .with_labeled_span(Some(segment.span.clone()), "not found");
-        if let Some(help) = self.help {
-            diagnostic = diagnostic.with_help(help);
+        self.into_diagnostic(Some(segment.span.clone())).emit();
+    }
+
+    /// The error for a path or segment with the given span.
+    pub(crate) fn into_diagnostic(self, span: Option<ir::Span>) -> Diagnostic {
+        let diagnostic = Diagnostic::error(self.message).with_labeled_span(span, "not found");
+        match self.help {
+            Some(help) => diagnostic.with_help(help),
+            None => diagnostic,
         }
-        diagnostic.emit();
     }
 }

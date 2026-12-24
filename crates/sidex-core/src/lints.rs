@@ -59,9 +59,12 @@ pub fn unused_imports(program: &Program, bundle: ir::BundleIdx) -> Vec<UnusedImp
     unused
 }
 
-/// The names that the definitions of `schema` use without the names of type variables.
-fn used_names<'p>(program: &'p Program, schema: &Schema) -> HashSet<&'p str> {
+/// The names that `schema` uses without the names of type variables.
+fn used_names<'p>(program: &'p Program, schema: &'p Schema) -> HashSet<&'p str> {
     let mut names = HashSet::new();
+    for attr in &schema.attrs {
+        visit_attr_paths(attr, &mut |path| names.extend(first_name(path)));
+    }
     for &def in &schema.defs {
         let def = &program.def(def).ast;
         let mut visit_type = |path: &'p ast::Path| {

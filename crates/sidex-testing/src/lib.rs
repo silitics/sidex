@@ -82,14 +82,15 @@ pub fn compile_text(text: &str) -> (CompiledBundle, Report) {
     compile_schemas(&[("main", text)])
 }
 
-/// Compiles a bundle called `demo` with the given schemas, each a name and a text.
+/// Compiles version 0.1.0 of a bundle called `demo` with the given schemas, each a name
+/// and a text.
 ///
 /// Returns the diagnostics as well.
 pub fn compile_schemas(schemas: &[(&str, &str)]) -> (CompiledBundle, Report) {
     let ctx = DiagnosticCtx::new();
     let compiled = ctx.exec(|| {
         let mut program = Program::new();
-        let metadata = ir::Metadata::new("demo".to_owned(), "0".to_owned());
+        let metadata = ir::Metadata::new("demo".to_owned(), "0.1.0".to_owned());
         let bundle = program.insert_bundle(Manifest::new(metadata), schemas);
         CompiledBundle {
             ir: program.compile(bundle),

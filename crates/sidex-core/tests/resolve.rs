@@ -1,5 +1,7 @@
 //! Tests for the resolution of imports and types.
 
+use sidex_core::ir;
+
 /// Paths can refer to definitions in any order, in other schemas, and in the standard
 /// library.
 #[test]
@@ -29,6 +31,42 @@ fn unresolved_imports() {
         "import ::core::builtins::uuid::*",
         "Definitions have no members to import with `*`.",
     );
+}
+
+/// The meaning of a name does not depend on the order of the imports.
+#[test]
+fn imports_of_the_same_name() {
+    let compile = |imports: &str, field: &str| {
+        let main = format!("{imports} record Main {{ x: {field} }}");
+        let foo = "record Foo {}";
+        let schemas = [("main", main.as_str()), ("a", foo), ("b", foo)];
+        let (compiled, report) = sidex_testing::compile_schemas(&schemas);
+        let ir::DefKind::RecordType(record) = &compiled.def("Main").kind else {
+            unreachable!("`Main` is a record");
+        };
+        let def = compiled.ir.type_def(&record.fields[0].typ).unwrap();
+        let schema = compiled.ir[def.schema].name.clone();
+        let messages = sidex_testing::messages(&report);
+        (schema, messages.join(" "))
+    };
+    // Explicit imports have precedence, and wildcards may overlap in other names.
+    for imports in ["import a::* import b::Foo", "import b::Foo import a::*"] {
+        assert_eq!(compile(imports, "Foo"), ("b".to_owned(), String::new()));
+    }
+    let wildcards = "import a::* import b::* import b";
+    assert_eq!(
+        compile(wildcards, "b::Foo"),
+        ("b".to_owned(), String::new())
+    );
+    assert_eq!(
+        compile(wildcards, "Foo").1,
+        "Several imports with `*` contain `Foo`."
+    );
+    assert_eq!(
+        compile("import a::Foo import b::Foo", "u8").1,
+        "Different imports have the name `Foo`."
+    );
+    assert_eq!(compile("import a::Foo import a::Foo", "Foo").1, "");
 }
 
 /// Types that do not exist or are not types are errors.
@@ -137,6 +175,7 @@ fn growing_instances() {
         "record A<T> { next?: B<[T]> } record B<T> { next?: A<T> }",
         "record A<T, U> { next?: A<U, [T]> }",
         "record A<T> { next: [A<Box<T>>] } record Box<T> { value: T }",
+        "record A<T> { next?: A<Id<Seq<T>>> } alias Id<T>: T alias Seq<T>: [T]",
     ] {
         assert_error(text, message);
     }
@@ -145,6 +184,8 @@ fn growing_instances() {
         "record A<T> { next?: A<[string]>, value: T }",
         "record A<T, U> { next?: A<U, T> }",
         "record A<T> { next?: B<[T]> } record B<T> { value: T }",
+        "record A<T> { next?: A<Id<T>>, value: T } alias Id<T>: T",
+        "record A<T> { next?: A<Const<T>>, value: T } alias Const<T>: string",
     ] {
         let (_, report) = sidex_testing::compile_text(text);
         assert_eq!(

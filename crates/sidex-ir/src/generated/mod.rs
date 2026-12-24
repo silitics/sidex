@@ -1540,7 +1540,7 @@ pub mod ir {
         }
     }
     #[doc = "What a name in a schema's `imports` table resolves to.\n"]
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq)]
     pub enum ImportTarget {
         #[doc = "Another bundle, e.g. `import other_bundle`.\n"]
         Bundle(BundleIdx),
@@ -1551,7 +1551,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for ImportTarget {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::ImportTarget" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bundle" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < BundleIdx >) ,) . with_docs ("Another bundle, e.g. `import other_bundle`.\n") , :: sidex :: shape :: CaseShape :: new ("Schema" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < SchemaIdx >) ,) . with_docs ("A schema in some bundle, e.g. `import bundle::module`.\n") , :: sidex :: shape :: CaseShape :: new ("Def" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < DefRef >) ,) . with_docs ("A definition, e.g. `import bundle::module::Foo` or any wildcard\nexpansion that pulled `Foo` in.\n")]))) . with_docs ("What a name in a schema's `imports` table resolves to.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::ImportTarget" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bundle" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < BundleIdx >) ,) . with_docs ("Another bundle, e.g. `import other_bundle`.\n") , :: sidex :: shape :: CaseShape :: new ("Schema" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < SchemaIdx >) ,) . with_docs ("A schema in some bundle, e.g. `import bundle::module`.\n") , :: sidex :: shape :: CaseShape :: new ("Def" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < DefRef >) ,) . with_docs ("A definition, e.g. `import bundle::module::Foo` or any wildcard\nexpansion that pulled `Foo` in.\n")]))) . with_docs ("What a name in a schema's `imports` table resolves to.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] } , :: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "derive" , args : & [:: sidex :: shape :: Attr :: Path ("Copy") , :: sidex :: shape :: Attr :: Path ("PartialEq") , :: sidex :: shape :: Attr :: Path ("Eq")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for ImportTarget {

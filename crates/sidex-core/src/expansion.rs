@@ -20,6 +20,10 @@ type Var = (ir::DefIdx, usize);
 
 /// Reports definitions that mention ever larger instances of themselves.
 pub(crate) fn check_expansion(ir: &ir::Ir) {
+    let mut var_uses = VarUses {
+        ir,
+        aliases: BTreeMap::new(),
+    };
     let mut flows = BTreeMap::<Var, BTreeSet<Var>>::new();
     let mut growing = Vec::new();
     for (idx, def) in ir.defs.iter().enumerate() {
@@ -27,10 +31,10 @@ pub(crate) fn check_expansion(ir: &ir::Ir) {
         let mut visit = |instance: &ir::InstanceType| {
             for (target, arg) in instance.subst.iter().enumerate() {
                 let target = (instance.def.def, target);
-                for var in vars_of(arg) {
+                for (var, is_nested) in var_uses.of_type(arg) {
                     let var = (source, var);
                     flows.entry(var).or_default().insert(target);
-                    if matches!(arg.kind, ir::TypeKind::Instance(_)) {
+                    if is_nested {
                         growing.push((var, target));
                     }
                 }
@@ -56,11 +60,41 @@ pub(crate) fn check_expansion(ir: &ir::Ir) {
     }
 }
 
-/// The type variables that occur in `typ`.
-fn vars_of(typ: &ir::Type) -> BTreeSet<usize> {
-    match &typ.kind {
-        ir::TypeKind::TypeVar(var) => BTreeSet::from([var.idx.idx()]),
-        ir::TypeKind::Instance(instance) => instance.subst.iter().flat_map(vars_of).collect(),
+/// Finds the type variables that types use after expanding aliases.
+struct VarUses<'ir> {
+    ir: &'ir ir::Ir,
+    /// The results for the types that aliases stand for.
+    aliases: BTreeMap<ir::DefIdx, BTreeMap<usize, bool>>,
+}
+
+impl VarUses<'_> {
+    /// The type variables that `typ` uses, and whether they are only a part of it.
+    fn of_type(&mut self, typ: &ir::Type) -> BTreeMap<usize, bool> {
+        let instance = match &typ.kind {
+            ir::TypeKind::TypeVar(var) => return BTreeMap::from([(var.idx.idx(), false)]),
+            ir::TypeKind::Instance(instance) => instance,
+        };
+        let used_args = match &self.ir[instance.def].kind {
+            ir::DefKind::TypeAlias(alias) => self.of_alias(instance.def.def, alias),
+            _ => (0..instance.subst.len()).map(|arg| (arg, true)).collect(),
+        };
+        let mut vars = BTreeMap::new();
+        for (arg, is_arg_nested) in used_args {
+            for (var, is_nested) in self.of_type(&instance.subst[arg]) {
+                *vars.entry(var).or_default() |= is_arg_nested || is_nested;
+            }
+        }
+        vars
+    }
+
+    /// The type variables that the alias `def` uses.
+    fn of_alias(&mut self, def: ir::DefIdx, alias: &ir::TypeAliasDef) -> BTreeMap<usize, bool> {
+        if let Some(vars) = self.aliases.get(&def) {
+            return vars.clone();
+        }
+        let vars = self.of_type(&alias.aliased);
+        self.aliases.insert(def, vars.clone());
+        vars
     }
 }
 

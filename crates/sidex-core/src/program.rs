@@ -115,6 +115,8 @@ impl Program {
 
     /// Loads the bundle in the directory `path` together with its dependencies.
     ///
+    /// The program is incomplete after an error, so create a new one to try again.
+    ///
     /// # Panics
     ///
     /// Panics if there is no active diagnostic context and a schema has a syntax error.
@@ -132,7 +134,10 @@ impl Program {
                     pending.push(dependency);
                 }
                 let dependencies = &mut self.bundles[bundle.idx()].dependencies;
-                dependencies.entry(name).or_insert(dependency);
+                // Every bundle depends on the ones that are part of the compiler.
+                if *dependencies.entry(name.clone()).or_insert(dependency) != dependency {
+                    return Err(LoadError::ReservedDependency { name, path });
+                }
             }
         }
         Ok(root)

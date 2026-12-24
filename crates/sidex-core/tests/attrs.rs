@@ -20,6 +20,23 @@ fn attributes_are_merged() {
     );
 }
 
+/// Only one value of an argument could have an effect.
+#[test]
+fn repeated_arguments() {
+    let schema = r#"
+        #[attrs(plugin = "demo", target = record)]
+        record Demo { name?: string, #[attr(name = "expr")] tokens?: ::core::attrs::Tokens }
+    "#;
+    for (attrs, name) in [
+        (r#"#[demo(name = "a", name = "b")]"#, "name"),
+        (r#"#[demo(name = "a")] #[demo(name = "b")]"#, "name"),
+        ("#[demo({ a }, { b })]", "expr"),
+    ] {
+        let message = format!("The argument `{name}` occurs more than once.");
+        assert_error(schema, attrs, &message);
+    }
+}
+
 /// The argument `repeated` of a schema keeps the attributes separate.
 #[test]
 fn repeated_attributes_are_separate() {
@@ -136,7 +153,7 @@ fn type_references() {
 
     let users = r#"#[request(name = "Delete", response = Empty)] record R {}"#;
     let (_, report) = compile_schemas(&[("outputs", outputs), ("users", users)]);
-    assert_eq!(messages(&report), ["Cannot resolve the type `Empty`."]);
+    assert_eq!(messages(&report), ["Cannot find `Empty` in this schema."]);
 }
 
 /// Attributes of plugins without a schema are kept, but not parsed.

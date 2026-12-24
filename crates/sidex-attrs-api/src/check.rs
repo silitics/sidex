@@ -1,8 +1,8 @@
 //! Checks for inconsistent lifecycles.
 //!
 //! - An item whose `remove_in` version the bundle has reached is an error.
-//! - A definition using a deprecated type without being deprecated itself is a warning,
-//!   and equally for unstable types.
+//! - An item using a deprecated type is a warning unless the item or its definition is
+//!   deprecated, too, and equally for unstable types.
 //! - A field that is older than its enclosing record is a warning.
 //!
 //! Versions that have no common scheme are not compared, because schemas often
@@ -44,23 +44,28 @@ fn check_def(ir: &ir::Ir, def: &ir::Def) -> Result<()> {
                 let stability = stability_of(&field.typed_attrs)?;
                 checker.check_removal(&stability, &path, &field.span);
                 checker.check_introduction(&stability, &path, &field.span);
-                checker.check_use(&field.typ, &format!("field `{path}`"), &field.span)?;
+                let user = format!("field `{path}`");
+                checker.check_use(&stability, &field.typ, &user, &field.span)?;
             }
         }
         ir::DefKind::VariantType(variant) => {
             for case in &variant.variants {
                 let path = format!("{name}::{}", case.name.as_str());
-                checker.check_removal(&stability_of(&case.typed_attrs)?, &path, &case.span);
+                let stability = stability_of(&case.typed_attrs)?;
+                checker.check_removal(&stability, &path, &case.span);
                 if let Some(typ) = &case.typ {
-                    checker.check_use(typ, &format!("variant `{path}`"), &case.span)?;
+                    let user = format!("variant `{path}`");
+                    checker.check_use(&stability, typ, &user, &case.span)?;
                 }
             }
         }
         ir::DefKind::WrapperType(wrapper) => {
-            checker.check_use(&wrapper.wrapped, &format!("wrapper `{name}`"), &def.span)?;
+            let user = format!("wrapper `{name}`");
+            checker.check_use(&checker.stability, &wrapper.wrapped, &user, &def.span)?;
         }
         ir::DefKind::TypeAlias(alias) => {
-            checker.check_use(&alias.aliased, &format!("alias `{name}`"), &def.span)?;
+            let user = format!("alias `{name}`");
+            checker.check_use(&checker.stability, &alias.aliased, &user, &def.span)?;
         }
         ir::DefKind::OpaqueType(_) => {}
     }
@@ -121,25 +126,40 @@ impl Checker<'_> {
         }
     }
 
-    /// Warns about using a type whose lifecycle the definition does not share.
-    fn check_use(&self, typ: &ir::Type, user: &str, span: &Option<ir::Span>) -> Result<()> {
+    /// Warns about using a type whose lifecycle neither the `user`, which has the given
+    /// `stability`, nor its definition share.
+    fn check_use(
+        &self,
+        stability: &Stability,
+        typ: &ir::Type,
+        user: &str,
+        span: &Option<ir::Span>,
+    ) -> Result<()> {
         let mut used = BTreeSet::new();
         typ.visit_instances(&mut |instance| {
             used.insert(instance.def.def);
         });
         for def in used {
-            self.check_used_def(&self.ir[def], user, span)?;
+            self.check_used_def(stability, &self.ir[def], user, span)?;
         }
         Ok(())
     }
 
-    fn check_used_def(&self, used: &ir::Def, user: &str, span: &Option<ir::Span>) -> Result<()> {
+    fn check_used_def(
+        &self,
+        stability: &Stability,
+        used: &ir::Def,
+        user: &str,
+        span: &Option<ir::Span>,
+    ) -> Result<()> {
         if self.ir.bundle_of(used).is_internal {
             return Ok(());
         }
-        let stability = stability_of(&used.typed_attrs)?;
+        let is_deprecated = stability.deprecated.is_some() || self.stability.deprecated.is_some();
+        let is_unstable = stability.unstable.is_some() || self.stability.unstable.is_some();
+        let used_stability = stability_of(&used.typed_attrs)?;
         let name = used.name.as_str();
-        if stability.deprecated.is_some() && self.stability.deprecated.is_none() {
+        if used_stability.deprecated.is_some() && !is_deprecated {
             Diagnostic::warning(format!(
                 "{user} uses deprecated type `{name}`. Consider deprecating the \
                  referrer too, or migrating to the recommended replacement."
@@ -147,7 +167,7 @@ impl Checker<'_> {
             .with_span(span.clone())
             .emit();
         }
-        if stability.unstable.is_some() && self.stability.unstable.is_none() {
+        if used_stability.unstable.is_some() && !is_unstable {
             Diagnostic::warning(format!(
                 "{user} uses unstable type `{name}` from a stable item. Either mark \
                  the referrer `#[unstable]` too, or wait until `{name}` stabilizes."

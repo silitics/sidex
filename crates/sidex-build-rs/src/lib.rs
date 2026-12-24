@@ -142,7 +142,6 @@ impl Generator {
             self.generate_bundle(&program, &ir, bundle)?;
         }
         if self.emit_rerun_if_changed {
-            emit_rerun_if_changed(Path::new("build.rs"));
             // This includes the dependencies.
             for path in program
                 .bundles()

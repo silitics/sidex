@@ -148,8 +148,8 @@ fn to_separated_case(input: &str, separator: char, uppercase: bool) -> String {
 /// it starts a new word.
 ///
 /// Words start at a change between digits, letters, and separators, and at an
-/// uppercase letter after a lowercase letter. The input's first word has no
-/// flag.
+/// uppercase letter after a lowercase letter. The first word has no flag, unless it
+/// follows a separator as in `_id`.
 fn iter_chars_boundary(input: &str) -> impl '_ + Iterator<Item = (char, bool)> {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum State {
@@ -190,6 +190,13 @@ fn iter_chars_boundary(input: &str) -> impl '_ + Iterator<Item = (char, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Leading separators start a word, on which existing JSON names depend.
+    #[test]
+    fn leading_separators() {
+        assert_eq!(to_camel_case("_id"), "Id");
+        assert_eq!(to_snake_case("_id"), "_id");
+    }
 
     /// Every convention can be converted to every other one.
     #[test]

@@ -67,6 +67,28 @@ fn conflicting_names() {
     sidex_testing::compile_dir("lib/core");
 }
 
+/// The names of the bundles that are part of the compiler are reserved.
+#[test]
+fn reserved_dependency() {
+    let dir = bundle("demo", &[("core", "other")]);
+    write_bundle(&dir.path().join("other"), "other", &[], "");
+    assert!(matches!(
+        load(dir.path()),
+        LoadError::ReservedDependency { name, .. } if name == "core"
+    ));
+}
+
+/// Schemas can be symbolic links.
+#[cfg(unix)]
+#[test]
+fn linked_schemas() {
+    let dir = bundle("demo", &[]);
+    let shared = dir.path().join("shared.txt");
+    fs::write(&shared, "record Shared {}").unwrap();
+    std::os::unix::fs::symlink(shared, dir.path().join("schemas/shared.sidex")).unwrap();
+    sidex_testing::compile_dir(dir.path()).def("Shared");
+}
+
 /// Names that schemas cannot import are errors.
 #[test]
 fn invalid_names() {

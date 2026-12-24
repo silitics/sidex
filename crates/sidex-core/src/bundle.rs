@@ -120,6 +120,14 @@ pub enum LoadError {
         /// The bundle that was loaded first.
         other_path: PathBuf,
     },
+    /// A dependency has the name of a bundle that is part of the compiler.
+    #[error("the dependency `{name}` of `{}` has a reserved name", path.display())]
+    ReservedDependency {
+        /// The name in the manifest.
+        name: String,
+        /// The bundle with the dependency.
+        path: PathBuf,
+    },
     /// A bundle has the name of a bundle that is part of the compiler.
     #[error("the bundle `{}` has the reserved name `{name}`", path.display())]
     ReservedName {
@@ -145,10 +153,8 @@ pub fn schema_paths(bundle_path: &Path) -> Result<Vec<PathBuf>, LoadError> {
     let paths = fs::read_dir(&dir).and_then(|entries| {
         let mut paths = Vec::new();
         for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            let is_schema = path.extension().is_some_and(|ext| ext == SCHEMA_EXTENSION);
-            if is_schema && entry.file_type()?.is_file() {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == SCHEMA_EXTENSION) && path.is_file() {
                 paths.push(path);
             }
         }

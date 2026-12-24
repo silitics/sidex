@@ -14,5 +14,8 @@ sidex-diagnostics.workspace = true
 sidex-ir.workspace = true
 sidex.workspace = true
 
+[dev-dependencies]
+sidex-testing.workspace = true
+
 [lints]
 workspace = true

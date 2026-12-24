@@ -15,7 +15,7 @@
 //! | A number              | `name = 1`                                  |
 //! | Any other type        | `name = value`, or `name` for `true`        |
 //!
-//! Arguments for sequences can occur multiple times.
+//! Only arguments for sequences can occur multiple times.
 //!
 //! The attribute `#[attr(name = "…")]` of a field changes the name of the argument. The
 //! attribute `#[attr(string_literals)]` restricts the items of a `[string]` to literals.
@@ -169,8 +169,7 @@ impl<'a> AttrParser<'a> {
                     let message = format!("`{arg}` requires the name of an argument.");
                     return Err(error(arg, message));
                 };
-                values.insert(field, tokens_to_json(tokens));
-                return Ok(());
+                return values.insert(arg, field, tokens_to_json(tokens));
             }
         };
         let Some(field) = record.fields.iter().find(|field| arg_name(field) == name) else {
@@ -184,18 +183,23 @@ impl<'a> AttrParser<'a> {
         };
         match self.arg_syntax(field) {
             ArgSyntax::Record(def, record) => {
-                values.insert(field, self.parse_record(&[arg], def, record)?);
+                values.insert(arg, field, self.parse_record(&[arg], def, record)?)
             }
             ArgSyntax::Variant(def, variant) => {
-                values.insert(field, parse_variant(arg, def, variant)?);
+                values.insert(arg, field, parse_variant(arg, def, variant)?)
             }
-            ArgSyntax::TypeRef => values.insert(field, self.parse_type_ref(arg)?),
-            ArgSyntax::Tokens => values.insert(field, parse_tokens(arg)?),
-            ArgSyntax::TokensSequence => values.extend(field, [parse_tokens(arg)?]),
-            ArgSyntax::StringSequence => values.extend(field, parse_strings(arg, field)?),
-            ArgSyntax::Value(builtin) => values.insert(field, parse_value(arg, builtin)?),
+            ArgSyntax::TypeRef => values.insert(arg, field, self.parse_type_ref(arg)?),
+            ArgSyntax::Tokens => values.insert(arg, field, parse_tokens(arg)?),
+            ArgSyntax::Value(builtin) => values.insert(arg, field, parse_value(arg, builtin)?),
+            ArgSyntax::TokensSequence => {
+                values.extend(field, [parse_tokens(arg)?]);
+                Ok(())
+            }
+            ArgSyntax::StringSequence => {
+                values.extend(field, parse_strings(arg, field)?);
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     fn arg_syntax(&self, field: &ir::Field) -> ArgSyntax<'a> {
@@ -244,7 +248,7 @@ impl<'a> AttrParser<'a> {
         match self.scope.resolve(is_absolute, &segments) {
             Ok(ImportTarget::Def(def)) => Ok(to_json(&def)),
             Ok(_) => Err(error(arg, format!("`{path}` is not a type."))),
-            Err(_) => Err(error(arg, format!("Cannot resolve the type `{path}`."))),
+            Err(unresolved) => Err(Box::new(unresolved.into_diagnostic(arg.span.clone()))),
         }
     }
 }
@@ -257,9 +261,14 @@ struct Values<'a> {
 }
 
 impl<'a> Values<'a> {
-    /// Sets the value of a field, which replaces the previous one.
-    fn insert(&mut self, field: &'a ir::Field, value: JsonValue) {
-        self.single.insert(field.name.as_str(), value);
+    /// Sets the value of a field to the value of `arg`.
+    fn insert(&mut self, arg: &ir::Attr, field: &'a ir::Field, value: JsonValue) -> Result<()> {
+        if self.single.insert(field.name.as_str(), value).is_some() {
+            let name = arg_name(field);
+            let message = format!("The argument `{name}` occurs more than once.");
+            return Err(error(arg, message));
+        }
+        Ok(())
     }
 
     /// Adds items to the value of a field that is a sequence.

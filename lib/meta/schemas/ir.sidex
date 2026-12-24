@@ -166,6 +166,7 @@ record Schema {
 
 /// What a name in a schema's `imports` table resolves to.
 #[json(tagged = internally)]
+#[rust(derive(Copy, PartialEq, Eq))]
 variant ImportTarget {
     /// Another bundle, e.g. `import other_bundle`.
     Bundle: BundleIdx,
