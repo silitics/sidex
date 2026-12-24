@@ -1222,7 +1222,6 @@ dependencies = [
 name = "sidex-build-rs"
 version = "0.6.2"
 dependencies = [
- "serde_json",
  "sidex-core",
  "sidex-gen",
  "sidex-gen-rs",
@@ -1363,7 +1362,6 @@ dependencies = [
 name = "sidex-gen-json-schema"
 version = "0.6.2"
 dependencies = [
- "serde",
  "serde_json",
  "sidex",
  "sidex-attrs-api",
@@ -1378,7 +1376,6 @@ name = "sidex-gen-py"
 version = "0.6.2"
 dependencies = [
  "serde",
- "serde_json",
  "sidex-attrs-api",
  "sidex-attrs-json",
  "sidex-attrs-py",
