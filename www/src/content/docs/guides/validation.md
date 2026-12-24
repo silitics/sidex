@@ -32,9 +32,12 @@ Each attribute is one rule; repeated attributes accumulate. `_` is the validated
 
 ## Enable the Generators
 
-Generated Rust types carry their rules, and the `sidex` crate checks them with its `validation` feature, which is enabled by default. TypeScript validators need the `validate` plugin:
+Generated Rust types carry their rules, and the `sidex` crate checks them with its `validation` feature, which is enabled by default. The `builder` plugin adds the constructors that this guide uses. TypeScript validators need the `validate` plugin:
 
 ```toml
+[backend.rust]
+plugins = ["builder"]
+
 [backend.ts]
 plugins = ["validate"]
 ```
@@ -52,7 +55,7 @@ TypeScript code needs `@sidex/validate` alongside `@sidex/types`.
 ## Validate in Rust
 
 ```rust
-let user = User::new("".into(), 30);
+let user = User::new("", 30);
 
 if let Err(report) = sidex::validation::validate(&user) {
     for error in report.errors() {

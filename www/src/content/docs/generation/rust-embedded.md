@@ -139,4 +139,5 @@ The type must be `Copy` and implement `Decode<'a>` and `Encode`, and `MapKey<'a>
 - Recursive types need a sequence or map between a type and itself. The indirection attributes `box`, `arc`, `rc`, and `wrap` are errors.
 - Decoding always ignores unknown fields.
 - Timestamps and dates follow RFC 3339. The `sidex` crate also reads other forms of ISO 8601, such as `20261012T083000Z`, and annotations like `[UTC]`.
+- Numbers in `json` values keep their text, so `1e400` stays valid. The `sidex` crate rejects it because no 64-bit number represents it.
 - Errors report the byte offset of the offending value instead of its path.

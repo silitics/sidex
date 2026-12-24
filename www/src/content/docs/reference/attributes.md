@@ -20,7 +20,7 @@ JSON shape names are `number`, `boolean`, `string`, `null`, `object`, `array`, a
 
 Naming conventions are `none`, `lowercase`, `UPPERCASE`, `camelCase`, `PascalCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, and `SCREAMING-KEBAB-CASE`.
 
-Tagging values are unquoted paths: `internally`, `adjacently`, `externally`, and `implicitly`. Defaults are internal tagging, `tag` for the tag key, `content` for the payload key, camelCase record fields, and unchanged case names.
+Tagging values are unquoted paths: `internally`, `adjacently`, `externally`, and `implicitly`. Defaults are internal tagging, `tag` for the tag key, `content` for the payload key, `camelCase` record fields, and `PascalCase` case names.
 
 `alias("oldName", "olderName")` adds read-only keys to a record field. Lists accumulate across `#[json(...)]` attributes. Aliases are literal strings and do not undergo renaming. An alias must differ from the field's main JSON name and every other name or alias in the flattened record, including an internal variant tag. Inline container fields and variant case names do not support aliases.
 

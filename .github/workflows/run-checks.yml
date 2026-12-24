@@ -56,6 +56,8 @@ jobs:
           version: "0.12.15"
       - name: Run Python integration tests
         run: uv run --project tests/py --locked pytest -v
+      - name: Run Python integration tests with the oldest supported Pydantic
+        run: uv run --project tests/py --locked --isolated --with pydantic==2.11.0 pytest
 
   rust-check-fmt:
     name: "Rust: Check Formatting"
@@ -85,8 +87,11 @@ jobs:
         with:
           toolchain: "1.99.0"
       - run: scripts/regenerate.sh
+      - run: examples/data-models/generate-schema.sh
       - name: Check that the generated code is up to date
-        run: git diff --exit-code --stat
+        run: |
+          git add --intent-to-add .
+          git diff --exit-code --stat
 
   rust-package:
     name: "Rust: Package Crates"

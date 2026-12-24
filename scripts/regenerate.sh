@@ -6,10 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 cargo build --locked -p sidex-cli --bin sidex
+target=$(cargo metadata --locked --no-deps --format-version 1 |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')
 
 # Usage: generate BUNDLE_DIR CRATE
 generate() {
-    (cd "$1" && "$root/target/debug/sidex" generate rust "$root/crates/$2/src/generated")
+    (cd "$1" && "$target/debug/sidex" generate rust "$root/crates/$2/src/generated")
 }
 
 generate lib/meta sidex-ir

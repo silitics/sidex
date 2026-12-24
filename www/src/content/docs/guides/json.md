@@ -146,7 +146,7 @@ variant Position {
 }
 ```
 
-Internal tagging is the default, using `tag` as the tag key. Case names retain their spelling.
+Internal tagging is the default, using `tag` as the tag key. Case names are converted to `PascalCase`, so `api_key` becomes `ApiKey` and `WA` becomes `Wa`. Set `rename_all = "none"` to keep their spelling.
 
 | Case            | Default JSON                        |
 | --------------- | ----------------------------------- |

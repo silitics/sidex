@@ -82,7 +82,7 @@
             "patterns": [
                 {
                     "name": "constant.numeric.sidex",
-                    "match": "\\b[1-9][0-9]*(\\.[0-9]+)?"
+                    "match": "-?\\b[0-9]+(\\.[0-9]+)?"
                 },
                 {
                     "name": "string.quoted.double.sidex",
@@ -100,19 +100,6 @@
                     "captures": {
                         "1": {
                             "name": "storage.type.sidex.opaque"
-                        },
-                        "2": {
-                            "name": "entity.name.type"
-                        }
-                    }
-                },
-                {
-                    "comment": "Derived Type Definition",
-                    "name": "meta.sidex.derived",
-                    "match": "(derived)\\s*(\\w+)",
-                    "captures": {
-                        "1": {
-                            "name": "storage.type.sidex.derived"
                         },
                         "2": {
                             "name": "entity.name.type"
@@ -224,91 +211,6 @@
                             "include": "#type-expression"
                         }
                     ]
-                },
-                {
-                    "comment": "Interface Definition",
-                    "name": "meta.sidex.definition.interface",
-                    "begin": "(interface)\\s*(\\w+)",
-                    "beginCaptures": {
-                        "1": {
-                            "name": "keyword.other.interface.type"
-                        },
-                        "2": {
-                            "name": "entity.name"
-                        }
-                    },
-                    "end": "\\}",
-                    "endCaptures": {},
-                    "patterns": [
-                        {
-                            "include": "#comments"
-                        },
-                        {
-                            "include": "#type-list"
-                        },
-                        {
-                            "include": "#attributes"
-                        },
-                        {
-                            "include": "#items"
-                        },
-                        {
-                            "include": "#type-expression"
-                        },
-                        {
-                            "include": "#keywords"
-                        },
-                        {
-                            "include": "#operators"
-                        }
-                    ]
-                },
-                {
-                    "comment": "Function Type",
-                    "name": "meta.sidex.function",
-                    "begin": "(fun)\\s*(\\w+)\\s*(\\()",
-                    "beginCaptures": {
-                        "1": {
-                            "name": "storage.type.sidex.function"
-                        },
-                        "2": {
-                            "name": "entity.name.function"
-                        },
-                        "3": {
-                            "name": "punctuation.parenthesis.open.sidex"
-                        }
-                    },
-                    "end": "\\)",
-                    "endCaptures": {
-                        "0": {
-                            "name": "punctuation.parenthesis.close.sidex"
-                        }
-                    },
-                    "patterns": [
-                        {
-                            "include": "#comments"
-                        },
-                        {
-                            "begin": "(\\w+)\\s*(\\?)?\\s*(:)",
-                            "beginCaptures": {
-                                "1": {
-                                    "name": "variable.parameter.sidex"
-                                },
-                                "2": {
-                                    "name": "keyword.operator.optional"
-                                }
-                            },
-                            "end": ",|(?=\\))",
-                            "patterns": [
-                                {
-                                    "include": "#type-expression"
-                                }
-                            ]
-                        },
-                        {
-                            "include": "#type-expression"
-                        }
-                    ]
                 }
             ]
         },
@@ -411,11 +313,11 @@
             "patterns": [
                 {
                     "name": "storage.type.sidex",
-                    "match": "\\b(opaque|alias|variant|record|wrapper|derived)\\b"
+                    "match": "\\b(opaque|alias|variant|record|wrapper)\\b"
                 },
                 {
                     "name": "keyword.other.sidex",
-                    "match": "\\b(fun|interface|import)\\b"
+                    "match": "\\b(import)\\b"
                 }
             ]
         },

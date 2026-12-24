@@ -142,7 +142,7 @@ def smoke(command, version):
             "record Person { name: string, age?: u32 }\n"
         )
         subprocess.run([*command, "check"], cwd=bundle, check=True)
-        for backend in ("rust", "ts", "py", "json-schema"):
+        for backend in ("rust", "rust-embedded", "ts", "py", "json-schema", "ir"):
             output = directory / backend
             subprocess.run(
                 [*command, "generate", backend, str(output)], cwd=bundle, check=True

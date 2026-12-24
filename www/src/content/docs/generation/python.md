@@ -12,7 +12,7 @@ Generate the [task bundle](/sidex/docs/getting-started/) into a Python package d
 
 ```sh
 sidex generate py task_models
-python -m pip install "pydantic>=2.5"
+python -m pip install "pydantic>=2.11"
 ```
 
 Generated model modules and their vendored `_sidex.py` runtime support `mypy --strict` without module exclusions.
@@ -37,9 +37,13 @@ print(encoded)
 
 Pydantic validates incoming values according to its model configuration. `by_alias=True` writes JSON field names. Generated models omit optional fields whose value is `None` by default. Required nullable fields and `null` inside JSON values, sequences, and maps are preserved. Passing `exclude_none=True` is unnecessary and also drops required fields whose value is `None`.
 
-Booleans and integers require their JSON types, and integers must fit the declared range, like in the other runtimes. Only 64-bit integers also accept decimal strings. This keeps implicitly tagged variants from interpreting `1` as a boolean or `300` as a `u8`.
+Booleans and integers require their JSON types, and integers must fit the declared range, like in the other runtimes. Only 64-bit integers also accept decimal strings. This keeps implicitly tagged variants from interpreting `1` as a boolean or `300` as a `u8`. In JSON, the keys of maps with integer keys are decimal strings.
 
-Attributes have the field's name in `snake_case`, and JSON keys follow Sidex's naming rules, which default to camelCase. An attribute ends with `_` if its name is a keyword, already taken, or used by the annotations of the class. For example, the field `list` becomes `list_`, and its JSON key stays `list`.
+Python's `datetime` types only cover the years 1 to 9999, so models reject other timestamps and dates.
+
+Attributes have the field's name in `snake_case`, and JSON keys follow Sidex's naming rules, which default to camelCase. Constructors take attribute names, so models also accept them as keys when they read JSON.
+
+An attribute ends with `_` if its name is a keyword, already taken, used by the annotations of the class, or the JSON key of another field. For example, the field `list` becomes `list_`, and its JSON key stays `list`.
 
 ## Inline Fields
 
