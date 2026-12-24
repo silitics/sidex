@@ -130,13 +130,15 @@ fn generate_schema(ctx: &SchemaCtx, plugins: &[Arc<dyn Plugin + Sync>]) -> Resul
             #![doc = #docs]
             // Generated code may not use every definition, and its mechanical
             // style is of no interest to Clippy. All other lints stay enabled
-            // because they indicate bugs in the generator.
+            // because they indicate bugs in the generator. Code implementing
+            // deprecated items has to use them.
             #![allow(
                 clippy::all,
                 clippy::pedantic,
                 clippy::nursery,
                 clippy::cargo,
                 dead_code,
+                deprecated,
             )]
 
             #preamble

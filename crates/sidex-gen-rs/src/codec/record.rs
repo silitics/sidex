@@ -86,7 +86,6 @@ fn impl_encode(ty: &RsType, fields: &[RsField]) -> TokenStream {
         }
 
         #[automatically_derived]
-        #[allow(deprecated)]
         impl<#params> ::sidex::encode::RecordView for #self_ty {
             fn shape(&self) -> &'static ::sidex::Shape {
                 <Self as ::sidex::Shaped>::SHAPE
@@ -133,7 +132,6 @@ fn impl_decode(ty: &RsType, fields: &[RsField]) -> TokenStream {
     let params = decode_params(ty);
     quote! {
         #[automatically_derived]
-        #[allow(deprecated)]
         impl<#params> ::sidex::Decode for #self_ty {
             fn decode(
                 decoder: &mut dyn ::sidex::Decoder,

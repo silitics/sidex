@@ -22,9 +22,12 @@ impl TypeExpr {
         Self::name("unknown")
     }
 
-    /// A union of `types`.
+    /// A union of `types`, which has no values if there are none.
     pub fn union(types: impl IntoIterator<Item = Self>) -> Self {
         let types = types.into_iter().collect::<Vec<_>>();
+        if types.is_empty() {
+            return Self::name("never");
+        }
         Self(quote!("(@(@types) | +)"))
     }
 
@@ -53,7 +56,8 @@ impl From<JsonType> for TypeExpr {
             JsonType::Number => Self::name("number"),
             JsonType::String => Self::name("string"),
             JsonType::Array => Self::unknown().array(),
-            JsonType::Object => Self::name("Record<string, unknown>"),
+            // The schema may define a type called `Record`.
+            JsonType::Object => Self::name("{ [key: string]: unknown }"),
             JsonType::Any => Self::unknown(),
         }
     }

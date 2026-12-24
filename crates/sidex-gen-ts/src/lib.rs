@@ -21,6 +21,7 @@ use sidex_codegen::Code;
 use sidex_codegen::quote;
 use sidex_gen::Generator;
 use sidex_gen::Job;
+use sidex_gen::diagnostics::Diagnostic;
 use sidex_gen::diagnostics::Result;
 
 use crate::config::Config;
@@ -60,14 +61,21 @@ impl Generator for TsGenerator {
     fn generate(&self, job: Job) -> Result<()> {
         let config = job.parse_config::<Config>("ts")?;
         let mut plugins = self.plugins.clone();
-        plugins.extend(config.plugins.iter().filter_map(|name| plugins::get(name)));
-
+        for name in &config.plugins {
+            let plugin = plugins::get(name).ok_or_else(|| {
+                Box::new(Diagnostic::error(format!(
+                    "Unknown TypeScript plugin `{name}`."
+                )))
+            })?;
+            plugins.push(plugin);
+        }
         let bundle_ctx = BundleCtx {
             cfg: &config,
             unit: job.unit,
             bundle_idx: job.bundle,
             bundle: &job.unit[job.bundle],
         };
+        bundle_ctx.check_external_modules()?;
         let index = collect(&plugins, |plugin| plugin.visit_bundle(&bundle_ctx))?;
         let index = quote!("@(@index)*").to_string();
         fs::write(job.output.join("index.ts"), index)?;

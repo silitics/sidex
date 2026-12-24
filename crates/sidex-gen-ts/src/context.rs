@@ -6,6 +6,8 @@
 
 use sidex_codegen::Code;
 use sidex_codegen::quote;
+use sidex_gen::diagnostics::Diagnostic;
+use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
 use crate::config;
@@ -35,6 +37,38 @@ impl<'cx> BundleCtx<'cx> {
             .collect::<Vec<_>>();
         schemas.sort_by_key(|schema| &schema.name);
         schemas
+    }
+
+    /// Checks that the configuration has a module for every other bundle that the
+    /// bundle uses.
+    pub(crate) fn check_external_modules(&self) -> Result<()> {
+        let mut missing = None;
+        let schemas = self.unit.schemas_of(self.bundle_idx);
+        let defs = schemas.flat_map(|(schema, _)| self.unit.defs_of(schema));
+        for typ in defs.flat_map(|(_, def)| def.types()) {
+            typ.visit_instances(&mut |instance| {
+                let bundle = &self.unit[instance.def.bundle];
+                let has_module = instance.def.bundle == self.bundle_idx
+                    || bundle.is_internal
+                    || self.cfg.external.contains_key(&bundle.metadata.name);
+                if !has_module {
+                    missing.get_or_insert(instance.def);
+                }
+            });
+        }
+        let Some(def) = missing else {
+            return Ok(());
+        };
+        let path = self.unit.def_path(&self.unit[def]);
+        let bundle = path.bundle;
+        Err(Box::new(
+            Diagnostic::error(format!(
+                "No TypeScript module configured for bundle `{bundle}`, which `{path}` belongs to."
+            ))
+            .with_help(format!(
+                "Add `{bundle}` to the `external` setting of the `ts` backend."
+            )),
+        ))
     }
 }
 

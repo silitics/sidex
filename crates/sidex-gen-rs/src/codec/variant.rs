@@ -78,7 +78,7 @@ fn impl_encode(ty: &RsType, cases: &[RsCase]) -> TokenStream {
         let ident = &case.ident;
         if case.payload.is_some() {
             quote! {
-                Self::#ident(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+                Self::#ident(ref value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
             }
         } else {
             quote! { Self::#ident => ::std::option::Option::None, }
@@ -95,7 +95,6 @@ fn impl_encode(ty: &RsType, cases: &[RsCase]) -> TokenStream {
         }
 
         #[automatically_derived]
-        #[allow(deprecated)]
         impl<#params> ::sidex::encode::VariantView for #self_ty {
             fn shape(&self) -> &'static ::sidex::Shape {
                 <Self as ::sidex::Shaped>::SHAPE
@@ -108,7 +107,7 @@ fn impl_encode(ty: &RsType, cases: &[RsCase]) -> TokenStream {
             }
 
             fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-                match self {
+                match *self {
                     #(#payload_arms)*
                 }
             }
@@ -155,7 +154,6 @@ fn impl_decode(ty: &RsType, cases: &[RsCase]) -> TokenStream {
     let params = decode_params(ty);
     quote! {
         #[automatically_derived]
-        #[allow(deprecated)]
         impl<#params> ::sidex::Decode for #self_ty {
             fn decode(
                 decoder: &mut dyn ::sidex::Decoder,

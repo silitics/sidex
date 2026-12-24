@@ -4,10 +4,12 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 use serde::Deserialize;
+use serde::Deserializer;
 use serde::Serialize;
 
 /// Configuration of the TypeScript generator.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     /// Names of additional plugins to activate.
     #[serde(default)]
@@ -44,11 +46,13 @@ pub enum OpaqueLowering {
 
 /// Mapping of definitions to TypeScript types.
 #[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct TypesConfig {
     /// TypeScript types keyed by path, for example `::core::builtins::string`.
     ///
-    /// A table in the manifest replaces the default table, which maps the
+    /// The entries of the manifest extend the default table, which maps the
     /// built-in types.
+    #[serde(default = "default_table", deserialize_with = "extend_default_table")]
     pub table: HashMap<String, String>,
 }
 
@@ -63,36 +67,47 @@ pub(crate) const STRING: &str = "__sidex_types.builtins.String";
 
 impl Default for TypesConfig {
     fn default() -> Self {
-        let table = [
-            ("::core::builtins::string", STRING),
-            ("::core::builtins::bytes", "__sidex_types.builtins.Bytes"),
-            ("::core::builtins::i8", "__sidex_types.builtins.I8"),
-            ("::core::builtins::i16", "__sidex_types.builtins.I16"),
-            ("::core::builtins::i32", "__sidex_types.builtins.I32"),
-            ("::core::builtins::i64", "__sidex_types.builtins.I64"),
-            ("::core::builtins::u8", "__sidex_types.builtins.U8"),
-            ("::core::builtins::u16", "__sidex_types.builtins.U16"),
-            ("::core::builtins::u32", "__sidex_types.builtins.U32"),
-            ("::core::builtins::u64", "__sidex_types.builtins.U64"),
-            ("::core::builtins::idx", "__sidex_types.builtins.Idx"),
-            ("::core::builtins::f32", "__sidex_types.builtins.F32"),
-            ("::core::builtins::f64", "__sidex_types.builtins.F64"),
-            ("::core::builtins::bool", "__sidex_types.builtins.Bool"),
-            ("::core::builtins::uuid", "__sidex_types.builtins.Uuid"),
-            (
-                "::core::builtins::timestamp",
-                "__sidex_types.builtins.Timestamp",
-            ),
-            ("::core::builtins::date", "__sidex_types.builtins.Date"),
-            ("::core::builtins::json", "__sidex_types.builtins.Json"),
-            ("::core::builtins::Sequence", SEQUENCE),
-            ("::core::builtins::Map", MAP),
-        ];
         Self {
-            table: table
-                .into_iter()
-                .map(|(path, typ)| (path.to_owned(), typ.to_owned()))
-                .collect(),
+            table: default_table(),
         }
     }
+}
+
+fn extend_default_table<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, String>, D::Error> {
+    let mut table = default_table();
+    table.extend(HashMap::<String, String>::deserialize(deserializer)?);
+    Ok(table)
+}
+
+fn default_table() -> HashMap<String, String> {
+    [
+        ("::core::builtins::string", STRING),
+        ("::core::builtins::bytes", "__sidex_types.builtins.Bytes"),
+        ("::core::builtins::i8", "__sidex_types.builtins.I8"),
+        ("::core::builtins::i16", "__sidex_types.builtins.I16"),
+        ("::core::builtins::i32", "__sidex_types.builtins.I32"),
+        ("::core::builtins::i64", "__sidex_types.builtins.I64"),
+        ("::core::builtins::u8", "__sidex_types.builtins.U8"),
+        ("::core::builtins::u16", "__sidex_types.builtins.U16"),
+        ("::core::builtins::u32", "__sidex_types.builtins.U32"),
+        ("::core::builtins::u64", "__sidex_types.builtins.U64"),
+        ("::core::builtins::idx", "__sidex_types.builtins.Idx"),
+        ("::core::builtins::f32", "__sidex_types.builtins.F32"),
+        ("::core::builtins::f64", "__sidex_types.builtins.F64"),
+        ("::core::builtins::bool", "__sidex_types.builtins.Bool"),
+        ("::core::builtins::uuid", "__sidex_types.builtins.Uuid"),
+        (
+            "::core::builtins::timestamp",
+            "__sidex_types.builtins.Timestamp",
+        ),
+        ("::core::builtins::date", "__sidex_types.builtins.Date"),
+        ("::core::builtins::json", "__sidex_types.builtins.Json"),
+        ("::core::builtins::Sequence", SEQUENCE),
+        ("::core::builtins::Map", MAP),
+    ]
+    .into_iter()
+    .map(|(path, typ)| (path.to_owned(), typ.to_owned()))
+    .collect()
 }

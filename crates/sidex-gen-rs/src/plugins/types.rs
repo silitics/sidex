@@ -45,20 +45,28 @@ fn type_item(ty: &RsType) -> TokenStream {
         RsTypeKind::Alias(aliased) => {
             quote! {
                 #[doc = #docs]
+                #attrs
                 pub type #ident #params = #aliased;
             }
         }
         RsTypeKind::Wrapper(wrapped) => {
+            // Rust does not allow implementing foreign traits for type variables.
+            let is_type_var = vars.iter().any(|var| *var == wrapped.to_string());
+            let into_wrapped = (!is_type_var).then(|| {
+                quote! {
+                    impl #params ::std::convert::From<#ident #params> for #wrapped {
+                        fn from(wrapped: #ident #params) -> Self {
+                            wrapped.0
+                        }
+                    }
+                }
+            });
             quote! {
                 #[doc = #docs]
                 #attrs
                 pub struct #ident #params (pub(crate) #wrapped);
 
-                impl #params ::std::convert::From<#ident #params> for #wrapped {
-                    fn from(wrapped: #ident) -> Self {
-                        wrapped.0
-                    }
-                }
+                #into_wrapped
             }
         }
         RsTypeKind::Record(fields) => {

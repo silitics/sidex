@@ -7,6 +7,7 @@ use serde::Serialize;
 
 /// Configuration of the `rust` backend in `sidex.toml`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     /// Traits to derive for every generated type.
     #[serde(default)]
@@ -17,7 +18,7 @@ pub struct Config {
     /// Rust types replacing Sidex types.
     #[serde(default)]
     pub types: TypesConfig,
-    /// Settings of plugins by plugin name. No built-in plugin has settings.
+    /// Configuration of custom plugins, keyed by plugin name.
     #[serde(default)]
     pub plugin: HashMap<String, serde_json::Value>,
     /// Rust paths of the modules generated for other bundles, by bundle name.
@@ -54,9 +55,11 @@ pub enum OpaqueLowering {
 
 /// Rust types replacing Sidex types.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct TypesConfig {
     /// Rust type by fully qualified Sidex path, for instance,
     /// `::bundle::schema::Type`. Entries take precedence over the types that the
     /// generator uses for `::core::builtins`.
+    #[serde(default)]
     pub table: HashMap<String, String>,
 }

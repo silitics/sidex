@@ -49,6 +49,13 @@ pub(crate) fn lower_def<'ir>(ctx: &SchemaCtx, def: &'ir ir::Def) -> Result<RsTyp
         })
         .collect::<Result<Vec<TokenStream>>>()?;
     derives.append(&mut rust_attrs.derives);
+    if matches!(
+        def.kind,
+        ir::DefKind::TypeAlias(_) | ir::DefKind::OpaqueType(_)
+    ) {
+        // Both become type aliases, which cannot derive traits.
+        derives.clear();
+    }
     let outer_attrs = &rust_attrs.attrs;
     let stability = stability_of(&def.typed_attrs)?;
     let deprecated = deprecated_attr(&stability);

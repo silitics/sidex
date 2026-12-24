@@ -36,10 +36,9 @@ pub trait Plugin {
     fn visit_def(&self, ctx: &SchemaCtx, ty: &RsType) -> Result<TokenStream>;
 }
 
-/// The built-in plugin called `name`.
+/// The optional plugin called `name`.
 pub fn get(name: &str) -> Option<Arc<dyn Plugin + Sync>> {
     match name {
-        "types" => Some(Arc::new(types::Types)),
         "builder" => Some(Arc::new(builder::Builder)),
         "serde" => Some(Arc::new(serde::Serde)),
         "schemars" => Some(Arc::new(schemars::Schemars)),

@@ -1,0 +1,73 @@
+//! Valid definitions that are easy to generate invalid code for.
+
+/// Has the name of a type that generated code may use, like the following ones.
+record Option {
+    value?: string,
+}
+
+record Vec {
+    items: [Option],
+}
+
+record String {
+    string: string,
+}
+
+record Record {
+    records: [Record],
+    record_type: Array,
+}
+
+record Array {}
+
+variant Result {
+    Ok: String,
+    Err,
+}
+
+/// Has keywords as names of its fields.
+record Keywords {
+    type: i32,
+    class?: string,
+    from: string,
+    match: bool,
+    default: json,
+}
+
+/// Has no values.
+variant Never {}
+
+record MaybeNever {
+    never?: Never,
+}
+
+wrapper Same<T>: T
+
+wrapper Items<T>: [T]
+
+record Generic<T> {
+    same: Same<T>,
+    items: Items<T>,
+    nested: Items<Items<Option>>,
+}
+
+#[deprecated(note = "Use something else.")]
+record OldRecord {
+    #[deprecated(note = "Use something else.")]
+    value: OldAlias,
+    wrapper: OldWrapper,
+    case?: OldVariant,
+}
+
+#[deprecated(note = "Use something else.")]
+alias OldAlias: i32
+
+#[deprecated(note = "Use something else.")]
+wrapper OldWrapper: OldAlias
+
+#[deprecated(note = "Use something else.")]
+variant OldVariant {
+    #[deprecated(note = "Use something else.")]
+    Unit,
+    Values: [OldRecord],
+}

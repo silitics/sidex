@@ -41,10 +41,9 @@ pub trait Plugin {
     }
 }
 
-/// The built-in plugin called `name`.
+/// The optional plugin called `name`.
 pub fn get(name: &str) -> Option<Arc<dyn Plugin + Sync>> {
     match name {
-        "types" => Some(Arc::new(types::Types)),
         "validate" => Some(Arc::new(validate::Validate)),
         _ => None,
     }
