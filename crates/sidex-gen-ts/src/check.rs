@@ -20,13 +20,14 @@ use crate::context::SchemaCtx;
 use crate::context::type_params;
 use crate::type_expr::TypeExpr;
 use crate::type_expr::string_literal;
+use crate::type_expr::ts_ident;
 use crate::variant::Payload;
 use crate::variant::VariantTypes;
 use crate::variant::fallback_payload;
 
 /// Generates the members `checker`, `is`, `check`, and `isKnown` for `def`.
 pub fn generate(ctx: &SchemaCtx, def: &ir::Def) -> Result<Code> {
-    let name = def.name.as_str();
+    let name = ts_ident(def.name.as_str());
     let check = def_check(ctx, def)?;
     let is_known = is_known(ctx, def)?;
     if def.vars.is_empty() {
@@ -72,7 +73,7 @@ fn is_known(ctx: &SchemaCtx, def: &ir::Def) -> Result<Code> {
     }
     let known_type = TypeExpr::union(types.cases);
     let known_check = variant_check(ctx, def, variant, Fallback::Exclude)?;
-    let name = def.name.as_str();
+    let name = ts_ident(def.name.as_str());
     let signature = if def.vars.is_empty() {
         quote!("isKnown(value: @name)")
     } else {
@@ -96,7 +97,7 @@ fn checker_params(def: &ir::Def) -> Vec<Code> {
         .iter()
         .map(|var| {
             let param = checker_param(var);
-            let var = var.name.as_str();
+            let var = ts_ident(var.name.as_str());
             quote!("@param: __sidex_types.Checker<@var>")
         })
         .collect()

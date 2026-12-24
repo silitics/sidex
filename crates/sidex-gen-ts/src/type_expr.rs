@@ -5,6 +5,80 @@ use sidex_codegen::Code;
 use sidex_codegen::ToCode;
 use sidex_codegen::quote;
 
+/// Returns the TypeScript name for a definition or type variable.
+///
+/// It ends with `_` if TypeScript reserves the name.
+pub fn ts_ident(name: &str) -> String {
+    let suffix = if RESERVED_NAMES.contains(&name) {
+        "_"
+    } else {
+        ""
+    };
+    format!("{name}{suffix}")
+}
+
+/// Names that a module cannot define as a constant and type.
+const RESERVED_NAMES: &[&str] = &[
+    "any",
+    "arguments",
+    "await",
+    "bigint",
+    "boolean",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "eval",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "never",
+    "new",
+    "null",
+    "number",
+    "object",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "string",
+    "super",
+    "switch",
+    "symbol",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "undefined",
+    "unknown",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+];
+
 /// A TypeScript type expression.
 #[derive(Clone)]
 pub struct TypeExpr(pub Code);

@@ -1,6 +1,10 @@
 //! Queries on types and the definitions using them.
 
+use std::collections::HashSet;
+use std::collections::VecDeque;
+
 use crate::Def;
+use crate::DefIdx;
 use crate::DefKind;
 use crate::DefRef;
 use crate::InstanceType;
@@ -8,6 +12,7 @@ use crate::Ir;
 use crate::RecordTypeDef;
 use crate::Type;
 use crate::TypeKind;
+use crate::TypeVarIdx;
 
 impl Ir {
     /// Replace every alias in `typ`, including its type arguments, with the
@@ -62,6 +67,51 @@ impl Ir {
         };
         self.wrapped_record(&inner.substitute(&instance.subst))
     }
+
+    /// All instances that occur in the types of definitions.
+    ///
+    /// Generic definitions count with their own type variables and with all arguments
+    /// that they receive. Aliases are resolved. Each instance occurs once.
+    ///
+    /// The definitions must have finitely many instances, which the compiler checks.
+    pub fn instances(&self) -> Vec<InstanceType> {
+        let mut instances = Vec::new();
+        let mut seen = HashSet::new();
+        let types = self.defs.iter().flat_map(Def::types);
+        let mut pending = types.cloned().collect::<VecDeque<_>>();
+        while let Some(typ) = pending.pop_front() {
+            self.resolve_aliases(&typ).visit_instances(&mut |instance| {
+                if seen.insert(instance.key()) {
+                    let types = self[instance.def].types().into_iter();
+                    pending.extend(types.map(|typ| typ.substitute(&instance.subst)));
+                    instances.push(instance.clone());
+                }
+            });
+        }
+        instances
+    }
+}
+
+/// The definitions and type variables that a type mentions from left to right, which
+/// identify the type.
+type InstanceKey = Vec<Result<DefIdx, TypeVarIdx>>;
+
+impl InstanceType {
+    fn key(&self) -> InstanceKey {
+        let mut key = InstanceKey::new();
+        self.push_key(&mut key);
+        key
+    }
+
+    fn push_key(&self, key: &mut InstanceKey) {
+        key.push(Ok(self.def.def));
+        for arg in &self.subst {
+            match &arg.kind {
+                TypeKind::TypeVar(var) => key.push(Err(var.idx)),
+                TypeKind::Instance(instance) => instance.push_key(key),
+            }
+        }
+    }
 }
 
 impl Def {
@@ -91,6 +141,14 @@ impl Type {
         match &self.kind {
             TypeKind::TypeVar(var) => subst.get(var.idx.idx()).unwrap_or(self).clone(),
             TypeKind::Instance(instance) => self.with_args(instance, |arg| arg.substitute(subst)),
+        }
+    }
+
+    /// Whether the type mentions a type variable.
+    pub fn has_type_vars(&self) -> bool {
+        match &self.kind {
+            TypeKind::TypeVar(_) => true,
+            TypeKind::Instance(instance) => instance.subst.iter().any(Self::has_type_vars),
         }
     }
 

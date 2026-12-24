@@ -24,7 +24,7 @@ impl Plugin for Types {
     }
 
     fn visit_def(&self, ctx: &SchemaCtx, ty: &RsType) -> Result<TokenStream> {
-        let mut items = type_item(ty);
+        let mut items = type_item(ctx, ty);
         items.extend(codec::impl_traits(ctx, ty)?);
         items.extend(group_traits::impl_traits(ctx, ty)?);
         Ok(items)
@@ -32,7 +32,7 @@ impl Plugin for Types {
 }
 
 /// Generates the definition of the type.
-fn type_item(ty: &RsType) -> TokenStream {
+fn type_item(ctx: &SchemaCtx, ty: &RsType) -> TokenStream {
     let RsType {
         ident,
         vars,
@@ -51,7 +51,10 @@ fn type_item(ty: &RsType) -> TokenStream {
         }
         RsTypeKind::Wrapper(wrapped) => {
             // Rust does not allow implementing foreign traits for type variables.
-            let is_type_var = vars.iter().any(|var| *var == wrapped.to_string());
+            let types = ty.def.types();
+            let is_type_var = types
+                .iter()
+                .any(|typ| ctx.bundle_ctx.unit.type_def(typ).is_none());
             let into_wrapped = (!is_type_var).then(|| {
                 quote! {
                     impl #params ::std::convert::From<#ident #params> for #wrapped {

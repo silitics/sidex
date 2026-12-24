@@ -25,6 +25,15 @@ pub(crate) struct SchemaCtx<'cx> {
 }
 
 impl<'cx> SchemaCtx<'cx> {
+    /// The context of the module generated for the schema of `def`.
+    pub(crate) fn for_def(&self, def: &ir::Def) -> Self {
+        Self {
+            bundle_idx: self.unit[def.schema].bundle,
+            schema_idx: def.schema,
+            ..*self
+        }
+    }
+
     /// The definitions of the schema.
     pub(crate) fn defs(&self) -> impl Iterator<Item = &'cx ir::Def> + use<'cx> {
         self.unit.defs_of(self.schema_idx).map(|(_, def)| def)
@@ -45,14 +54,44 @@ impl<'cx> SchemaCtx<'cx> {
         match &typ.kind {
             ir::TypeKind::TypeVar(var) => def[var.idx].name.as_str().to_owned(),
             ir::TypeKind::Instance(instance) => {
-                let args = instance
-                    .subst
-                    .iter()
-                    .map(|arg| self.resolve_type(def, arg))
+                let args = instance.subst.iter();
+                let mut args = args
+                    .map(|arg| self.resolve_type_arg(def, arg))
                     .collect::<Vec<_>>();
+                let builtin = self.unit.builtin(&self.unit[instance.def]);
+                if builtin == Some(ir::Builtin::Map) && self.may_be_integer(&instance.subst[0]) {
+                    let key = &args[0];
+                    args[0] = format!("_typing.Annotated[{key}, _sidex.IntegerKey]");
+                }
                 self.def_expr(instance.def) + &subscript(&args)
             }
         }
+    }
+
+    /// The Python type expression for the type argument `arg`.
+    ///
+    /// Aliases of records are resolved, because the classes of cases merge payloads if
+    /// the type argument is a record. Aliases and wrappers are the same in Python.
+    fn resolve_type_arg(&self, def: &ir::Def, arg: &ir::Type) -> String {
+        if self.unit.record_type(arg).is_some() {
+            self.resolve_type(def, &self.unit.resolve_aliases(arg))
+        } else {
+            self.resolve_type(def, arg)
+        }
+    }
+
+    /// Whether the type `key` of keys is an integer type or depends on a type variable.
+    fn may_be_integer(&self, key: &ir::Type) -> bool {
+        let ir::TypeKind::Instance(instance) = &key.kind else {
+            return true;
+        };
+        let def = &self.unit[instance.def];
+        let inner = match &def.kind {
+            ir::DefKind::TypeAlias(alias) => &alias.aliased,
+            ir::DefKind::WrapperType(wrapper) => &wrapper.wrapped,
+            _ => return self.unit.builtin(def).is_some_and(ir::Builtin::is_number),
+        };
+        self.may_be_integer(&inner.substitute(&instance.subst))
     }
 
     /// Creates an allocator for the attributes of a class with the given other

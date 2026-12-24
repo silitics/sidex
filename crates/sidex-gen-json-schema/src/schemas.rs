@@ -1,8 +1,6 @@
 //! Constructors for the schemas of JSON representations.
 
 use sidex::types::Map;
-use sidex_gen::diagnostics::Diagnostic;
-use sidex_gen::diagnostics::Result;
 use sidex_types_json_schema::Any;
 use sidex_types_json_schema::ObjectKeywords;
 use sidex_types_json_schema::Schema;
@@ -61,22 +59,13 @@ pub(crate) fn tagged(tag: &str, name: &str, content: Option<(&str, SchemaObject)
 }
 
 /// Adds the field `tag` naming the case to the schema of a record payload.
-///
-/// Fails if the payload has a field with the same name.
-pub(crate) fn merge_tag(tag: &str, name: &str, mut payload: SchemaObject) -> Result<SchemaObject> {
+pub(crate) fn merge_tag(tag: &str, name: &str, mut payload: SchemaObject) -> SchemaObject {
     let mut properties = Map::from_iter([(tag.to_owned(), constant(name).into())]);
     let mut required = vec![tag.to_owned()];
     let keywords = &mut payload.object_keywords;
-    for (field, schema) in keywords.properties.take().into_iter().flatten() {
-        if field == tag {
-            return Err(Box::new(Diagnostic::error(format!(
-                "The payload of case `{name}` has a field with the name `{tag}` of the tag."
-            ))));
-        }
-        properties.insert(field, schema);
-    }
+    properties.extend(keywords.properties.take().into_iter().flatten());
     required.extend(keywords.required.take().into_iter().flatten());
     keywords.set_properties(Some(properties));
     keywords.set_required(Some(required));
-    Ok(payload)
+    payload
 }

@@ -81,6 +81,13 @@ scoped_thread_local!(
     static CTX: DiagnosticCtx
 );
 
+/// Whether the active diagnostic context contains an error.
+///
+/// Use this to skip checks that report the consequences of other errors.
+pub fn has_error() -> bool {
+    CTX.is_set() && CTX.with(DiagnosticCtx::has_error)
+}
+
 /// A *diagnostic context* for collecting diagnostics.
 #[derive(Default)]
 pub struct DiagnosticCtx {
@@ -109,6 +116,11 @@ impl DiagnosticCtx {
         Report {
             diagnostics: self.diagnostics.into_inner().expect(LOCK_INVARIANT),
         }
+    }
+
+    fn has_error(&self) -> bool {
+        let diagnostics = self.diagnostics.lock().expect(LOCK_INVARIANT);
+        diagnostics.iter().any(Diagnostic::is_error)
     }
 
     /// Adds a diagnostic to the context.

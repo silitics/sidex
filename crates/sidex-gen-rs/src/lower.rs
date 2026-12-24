@@ -71,10 +71,14 @@ pub(crate) fn lower_def<'ir>(ctx: &SchemaCtx, def: &'ir ir::Def) -> Result<RsTyp
                 (OpaqueLowering::Json, _) => json_shape_type(def)?,
                 (OpaqueLowering::Native, Some(typ)) => typ,
                 (OpaqueLowering::Native, None) => {
-                    return Err(Box::new(Diagnostic::error(format!(
-                        "opaque type `{}` needs a Rust type: add `#[rust(type = \"...\")]`",
-                        def.name.as_str()
-                    ))));
+                    return Err(Box::new(
+                        Diagnostic::error(format!(
+                            "The opaque type `{}` needs a Rust type.",
+                            def.name.as_str()
+                        ))
+                        .with_span(def.span.clone())
+                        .with_help("Add `#[rust(type = \"...\")]`."),
+                    ));
                 }
             })
         }
@@ -101,6 +105,7 @@ pub(crate) fn lower_def<'ir>(ctx: &SchemaCtx, def: &'ir ir::Def) -> Result<RsTyp
             #(#[#outer_attrs])*
             #deprecated
         },
+        derives,
         kind,
     })
 }

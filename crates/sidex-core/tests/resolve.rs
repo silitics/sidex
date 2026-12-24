@@ -157,11 +157,9 @@ fn cyclic_definitions() {
 
     let text = "wrapper List<T>: [T]
         wrapper Tree: List<Tree>
-        wrapper Phantom<T>: string
-        wrapper Ghost: Phantom<Ghost>
         alias Id<T>: T
         alias Twice: Id<Id<Node>>
-        record Node { next?: Twice, tree: Tree, ghost: Ghost }";
+        record Node { next?: Twice, tree: Tree }";
     let (_, report) = sidex_testing::compile_text(text);
     assert_eq!(sidex_testing::messages(&report), [""; 0]);
 }
@@ -182,10 +180,9 @@ fn growing_instances() {
     for text in [
         "record A<T> { next?: A<T>, items: [T] }",
         "record A<T> { next?: A<[string]>, value: T }",
-        "record A<T, U> { next?: A<U, T> }",
+        "record A<T, U> { next?: A<U, T>, value: T }",
         "record A<T> { next?: B<[T]> } record B<T> { value: T }",
         "record A<T> { next?: A<Id<T>>, value: T } alias Id<T>: T",
-        "record A<T> { next?: A<Const<T>>, value: T } alias Const<T>: string",
     ] {
         let (_, report) = sidex_testing::compile_text(text);
         assert_eq!(
@@ -193,6 +190,27 @@ fn growing_instances() {
             Vec::<&str>::new(),
             "{text}"
         );
+    }
+}
+
+/// Type parameters must have an effect on their definition.
+#[test]
+fn unused_type_params() {
+    let message = "The type parameter `T` of `A` is unused.";
+    for text in [
+        "record A<T> { a: u8 }",
+        "wrapper A<T>: string",
+        "alias A<T>: string",
+        "record A<T> { next?: A<T> }",
+        "record A<T> { b?: B<T> } record B<U> { a?: A<U>, value: C<U, U> } record C<V, W> { a: [V], b: W }",
+    ] {
+        let (_, report) = sidex_testing::compile_text(text);
+        let is_unused = sidex_testing::messages(&report) == [message];
+        assert_eq!(is_unused, !text.contains("C<"), "{text}");
+    }
+    for text in ["opaque A<T>", "record A<T> { a: [string: T] }"] {
+        let (_, report) = sidex_testing::compile_text(text);
+        assert_eq!(sidex_testing::messages(&report), [""; 0], "{text}");
     }
 }
 

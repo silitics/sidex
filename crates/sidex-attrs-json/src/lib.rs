@@ -20,6 +20,7 @@ use sidex_ir as ir;
 use sidex_ir::rename::RenameFunction;
 
 pub use crate::check::check;
+pub use crate::check::json_keys;
 pub use crate::generated::attrs as raw;
 use crate::types::JsonUnionType;
 
@@ -211,9 +212,13 @@ impl JsonVariantTypeAttrs {
     /// case has an explicit content name. Wrappers hide what they wrap, so the
     /// payload is in the content field if it is a wrapper of a record.
     pub fn is_payload_merged(&self, ir: &ir::Ir, attrs: &JsonVariantAttrs, typ: &ir::Type) -> bool {
-        self.tagged == JsonTaggedAttr::Internally
-            && attrs.content.is_none()
-            && ir.record_type(typ).is_some()
+        self.may_merge_payload(attrs) && ir.record_type(typ).is_some()
+    }
+
+    /// Whether the payload of the case with the given attributes is next to the tag if it
+    /// is a record.
+    pub fn may_merge_payload(&self, attrs: &JsonVariantAttrs) -> bool {
+        self.tagged == JsonTaggedAttr::Internally && attrs.content.is_none()
     }
 
     /// The JSON name of the field holding the payload of a case.

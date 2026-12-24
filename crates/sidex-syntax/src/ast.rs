@@ -218,7 +218,17 @@ pub struct Case {
 
 /// A type expression.
 #[derive(Clone, Debug)]
-pub enum TypeExpr {
+#[non_exhaustive]
+pub struct TypeExpr {
+    /// The kind of the type.
+    pub kind: TypeKind,
+    /// The span of the expression.
+    pub span: ir::Span,
+}
+
+/// A kind of [`TypeExpr`].
+#[derive(Clone, Debug)]
+pub enum TypeKind {
     /// A named type with type arguments, `path<…>`.
     Instance {
         /// The path of the definition or type variable.
@@ -242,27 +252,27 @@ pub enum TypeExpr {
 impl TypeExpr {
     /// Calls `visit` with the path of every named type in the expression.
     pub fn visit_paths<'t>(&'t self, visit: &mut impl FnMut(&'t Path)) {
-        match self {
-            Self::Instance { path, args } => {
+        match &self.kind {
+            TypeKind::Instance { path, args } => {
                 visit(path);
                 for arg in args {
                     arg.visit_paths(visit);
                 }
             }
-            Self::Sequence(element) => element.visit_paths(visit),
-            Self::Map { key, value } => {
+            TypeKind::Sequence(element) => element.visit_paths(visit),
+            TypeKind::Map { key, value } => {
                 key.visit_paths(visit);
                 value.visit_paths(visit);
             }
-            Self::Missing => {}
+            TypeKind::Missing => {}
         }
     }
 }
 
 impl fmt::Display for TypeExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Instance { path, args } => {
+        match &self.kind {
+            TypeKind::Instance { path, args } => {
                 path.fmt(f)?;
                 for (idx, arg) in args.iter().enumerate() {
                     f.write_str(if idx == 0 { "<" } else { ", " })?;
@@ -273,9 +283,9 @@ impl fmt::Display for TypeExpr {
                 }
                 Ok(())
             }
-            Self::Sequence(element) => write!(f, "[{element}]"),
-            Self::Map { key, value } => write!(f, "[{key}: {value}]"),
-            Self::Missing => f.write_str("?"),
+            TypeKind::Sequence(element) => write!(f, "[{element}]"),
+            TypeKind::Map { key, value } => write!(f, "[{key}: {value}]"),
+            TypeKind::Missing => f.write_str("?"),
         }
     }
 }

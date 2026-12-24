@@ -52,9 +52,15 @@ impl AttrNames {
     }
 
     /// Allocates the name for `name`, which is an arbitrary string.
+    pub(crate) fn allocate(&mut self, name: &str) -> String {
+        self.allocate_avoiding(name, &BTreeSet::new())
+    }
+
+    /// Allocates the name for `name`, which is an arbitrary string, and avoids the names
+    /// in `avoided`.
     ///
     /// The name ends with as many `_` as necessary to make it distinct.
-    pub(crate) fn allocate(&mut self, name: &str) -> String {
+    pub(crate) fn allocate_avoiding(&mut self, name: &str, avoided: &BTreeSet<&str>) -> String {
         let is_part = |c: char| c.is_alphanumeric() || c == '_';
         let name = to_snake_case(&name.replace(|c| !is_part(c), "_"));
         // Pydantic ignores attributes with a leading underscore.
@@ -68,6 +74,7 @@ impl AttrNames {
         while name == "model_config"
             || is_used_by_generated_code(&name)
             || self.taken.contains(&name)
+            || avoided.contains(name.as_str())
         {
             name.push('_');
         }
@@ -164,6 +171,8 @@ fn docstring_literal(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::AttrNames;
     use super::docstring_literal;
 
@@ -187,6 +196,7 @@ mod tests {
     fn attribute_names() {
         let mut names = AttrNames::new(["payload".to_owned()]);
         for (name, allocated) in [
+            ("avoided", "avoided_"),
             ("userName", "user_name"),
             ("user_name", "user_name_"),
             ("payload", "payload_"),
@@ -198,7 +208,8 @@ mod tests {
             ("1st", "field_1_st"),
             ("", "field_"),
         ] {
-            assert_eq!(names.allocate(name), allocated, "{name}");
+            let avoided = BTreeSet::from(["avoided"]);
+            assert_eq!(names.allocate_avoiding(name, &avoided), allocated, "{name}");
         }
     }
 }

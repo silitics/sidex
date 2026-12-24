@@ -129,7 +129,7 @@ impl<'de> de::Visitor<'de> for ValueVisitor {
     }
 
     fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<JsonValue, A::Error> {
-        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        let mut items = Vec::with_capacity(capacity(seq.size_hint()));
         while let Some(DeserializeValue(item)) = seq.next_element()? {
             items.push(item);
         }
@@ -137,7 +137,7 @@ impl<'de> de::Visitor<'de> for ValueVisitor {
     }
 
     fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<JsonValue, A::Error> {
-        let mut entries = Map::with_capacity(map.size_hint().unwrap_or(0));
+        let mut entries = Map::with_capacity(capacity(map.size_hint()));
         while let Some((key, DeserializeValue(item))) = map.next_entry::<String, _>()? {
             entries.insert(Str::from(key), item);
         }
@@ -149,6 +149,14 @@ impl<'de> de::Visitor<'de> for ValueVisitor {
             _ => Ok(JsonValue::Map(entries)),
         }
     }
+}
+
+/// Returns the initial capacity for a sequence or map with the given size hint.
+///
+/// Binary formats take the hint from the input. The limit prevents that a few bytes
+/// allocate all memory.
+pub(crate) fn capacity(size_hint: Option<usize>) -> usize {
+    size_hint.unwrap_or(0).min(1024)
 }
 
 /// Key of the maps by which `serde_json` represents numbers if any crate enables

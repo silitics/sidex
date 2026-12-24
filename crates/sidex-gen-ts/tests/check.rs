@@ -73,7 +73,19 @@ fn checks_agree_with_rust() {
     add("identity", &identity, &Config::default());
     let json = sidex_testing::compile_dir("../../tests/json");
     add("json", &json, &Config::default());
-    let documents = serde_json::to_string(&documents()).unwrap();
+    let mut documents = documents();
+    documents.extend(
+        sidex_testing::conformance_documents()
+            .into_iter()
+            .map(|document| {
+                Document {
+                    typ: format!("conformance::{}", document.typ),
+                    text: document.text,
+                    accepted: document.canonical.is_some(),
+                }
+            }),
+    );
+    let documents = serde_json::to_string(&documents).unwrap();
     project.run(&include_str!("check_driver.ts").replace("DOCUMENTS", &documents));
 }
 

@@ -43,6 +43,10 @@ record MaybeNever {
 
 wrapper Same<T>: T
 
+alias Alias<T>: T
+
+wrapper WrappedAlias<T>: Alias<T>
+
 wrapper Items<T>: [T]
 
 record Generic<T> {

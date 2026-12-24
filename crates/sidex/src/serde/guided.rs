@@ -11,6 +11,7 @@ use ::serde::de::Visitor;
 use crate::Shape;
 use crate::formats::json::text::DeserializeValue;
 use crate::formats::json::text::ValueVisitor;
+use crate::formats::json::text::capacity;
 use crate::shape::FieldShape;
 use crate::shape::RecordShape;
 use crate::shape::Scalar;
@@ -98,7 +99,7 @@ impl<'de> Visitor<'de> for Items {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<JsonValue, A::Error> {
-        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        let mut items = Vec::with_capacity(capacity(seq.size_hint()));
         while let Some(item) = seq.next_element_seed(Guided(self.0))? {
             items.push(item);
         }
@@ -120,7 +121,7 @@ impl<'de> Visitor<'de> for Entries {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<JsonValue, A::Error> {
-        let mut entries = Map::with_capacity(map.size_hint().unwrap_or(0));
+        let mut entries = Map::with_capacity(capacity(map.size_hint()));
         while let Some(key) = map.next_key::<String>()? {
             let value = match &self {
                 Entries::Map(value) => map.next_value_seed(Guided(value))?,

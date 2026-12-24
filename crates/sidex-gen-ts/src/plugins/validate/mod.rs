@@ -27,6 +27,7 @@ use super::Plugin;
 use crate::context::SchemaCtx;
 use crate::context::type_params;
 use crate::type_expr::string_literal;
+use crate::type_expr::ts_ident;
 
 /// The plugin `validate`.
 pub struct Validate;
@@ -66,7 +67,8 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
         if rules.is_empty() {
             continue;
         }
-        let key = string_literal(&attrs.field_name(field, &field_attrs(field)?));
+        let field_attrs = field_attrs(field)?;
+        let key = string_literal(&attrs.field_name(field, &field_attrs));
         let value_type = ctx.resolve_type(def, &field.typ);
         let value_steps = lower_rules(
             &rules,
@@ -89,11 +91,17 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
             "#
         ));
 
+        // The object holds the fields of an inline record itself.
+        let (value, path) = if field_attrs.inline {
+            ("__instance".to_owned(), Code::from("__path"))
+        } else {
+            (format!("__instance[{key}]"), quote!("__path.field(@key)"))
+        };
         let member_steps = lower_rules(
             &rules,
             &Subject {
                 unit,
-                value: &format!("__instance[{key}]"),
+                value: &value,
                 path: "__field_path",
                 typ: &field.typ,
             },
@@ -106,7 +114,7 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
         field_steps.push(quote!(
             r#"
             @condition{
-                const __field_path = __path.field(@key);
+                const __field_path = @path;
                 @member_steps
             }
             "#
@@ -126,7 +134,7 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
             typ: &type_of(unit, def),
         },
     )?;
-    let name = def.name.as_str();
+    let name = ts_ident(def.name.as_str());
     Ok(quote!(
         r#"
             validate@vars(__instance: @name@vars, __path: __validate.Path = __validate.Path.root()): __validate.ValidationReport {
@@ -172,7 +180,7 @@ fn wrapper_members(ctx: &SchemaCtx, def: &ir::Def, wrapper: &ir::WrapperTypeDef)
             typ: &wrapper.wrapped,
         },
     )?;
-    let name = def.name.as_str();
+    let name = ts_ident(def.name.as_str());
     let vars = type_params(def);
     let wrapped = ctx.resolve_type(def, &wrapper.wrapped);
     Ok(quote!(

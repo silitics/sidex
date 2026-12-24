@@ -15,6 +15,16 @@ record Defaults {
     nested: OptionalFields<Required>,
 }
 
+record GenericDefault<T> {
+    #[default]
+    value: T,
+}
+
+#[rust(derive(Default))]
+record DerivedDefault {
+    value?: string,
+}
+
 record Required {
     value: i32,
     note?: string,

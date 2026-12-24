@@ -61,12 +61,15 @@ impl DefGenerator<'_, '_> {
     fn field(&self, record_attrs: &JsonRecordTypeAttrs, field: &ir::Field) -> Result<Field> {
         let rust_attrs = rust_field_attrs(field)?;
         if !rust_attrs.wrappers.is_empty() {
-            return Err(Box::new(Diagnostic::error(format!(
-                "Field `{}` of `{}` uses `#[rust(box)]`, `#[rust(arc)]`, `#[rust(rc)]`, or \
-                 `#[rust(wrap)]`, which the `rust-embedded` backend does not support.",
-                field.name.as_str(),
-                self.def.name.as_str()
-            ))));
+            return Err(Box::new(
+                Diagnostic::error(format!(
+                    "Field `{}` of `{}` uses `#[rust(box)]`, `#[rust(arc)]`, `#[rust(rc)]`, or \
+                     `#[rust(wrap)]`, which the `rust-embedded` backend does not support.",
+                    field.name.as_str(),
+                    self.def.name.as_str()
+                ))
+                .with_span(field.span.clone()),
+            ));
         }
         let json_attrs = json_field_attrs(field)?;
         let stability = stability_of(&field.typed_attrs)?;

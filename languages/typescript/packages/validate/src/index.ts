@@ -291,6 +291,9 @@ export function holds(
 }
 
 function compare(a: any, op: CmpOp, b: any): boolean {
+  if (typeof a === "string" && typeof b === "string") {
+    ;[a, b] = [codePointOrder(a, b), 0]
+  }
   switch (op) {
     case "<":
       return a < b
@@ -305,6 +308,30 @@ function compare(a: any, op: CmpOp, b: any): boolean {
     case ">":
       return a > b
   }
+}
+
+/**
+ * Orders strings by code point like Rust and returns a number whose sign indicates the
+ * result.
+ *
+ * JavaScript orders UTF-16 code units, so that characters beyond the basic plane come
+ * before some characters within it.
+ */
+function codePointOrder(a: string, b: string): number {
+  let index = 0
+  while (index < a.length && a[index] === b[index]) {
+    index++
+  }
+  return order(a, index) - order(b, index)
+}
+
+/** The order of the code unit at `index`, with surrogates after all others. */
+function order(text: string, index: number): number {
+  if (index === text.length) {
+    return -1
+  }
+  const unit = text.charCodeAt(index)
+  return unit >= 0xd800 && unit <= 0xdfff ? unit + 0x10000 : unit
 }
 
 /** Reports a violation with the given code unless the rule holds. */

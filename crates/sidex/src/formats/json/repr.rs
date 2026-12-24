@@ -42,6 +42,15 @@ pub(crate) fn parse_non_finite(text: &str) -> Option<f64> {
     }
 }
 
+/// Converts a finite `f32` to the `f64` with the same shortest decimal.
+///
+/// `f64::from` would turn `0.1` into `0.10000000149011612`. Going through the decimal
+/// keeps `0.1`, which denotes the same `f32` when read back. Values that are not finite
+/// stay the same.
+pub(crate) fn widen(value: f32) -> f64 {
+    with_display(value, |text| text.parse()).expect("floats format as text that parses as a float")
+}
+
 /// Formats `value` and passes the text to `f`.
 ///
 /// Short texts, such as numbers and timestamps, are formatted on the stack.

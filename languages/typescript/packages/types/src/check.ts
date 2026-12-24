@@ -335,14 +335,19 @@ function implicit(cases: readonly Case[], fallback: Check | null): Select {
 
 /** Checks an opaque JSON shape, including JSON-only values within containers. */
 export function jsonShape(shapes: readonly string[]): Check {
-  return scalar(shapes.join(" or "), (value) => {
+  return (value, path, report, key) => {
     const kind =
       value === null ? "null" : Array.isArray(value) ? "array" : typeof value
-    return (
-      (shapes.includes("any") || shapes.includes(kind)) &&
-      builtins.Json.is(value)
-    )
-  })
+    const hasShape = shapes.includes("any") || shapes.includes(kind)
+    // Checkers add the value that they check themselves.
+    const { ancestors } = report
+    const isAdded = ancestors.has(value as object)
+    const depth = isAdded ? ancestors.size - 1 : ancestors.size
+    scalar(
+      shapes.join(" or "),
+      (value) => hasShape && builtins.Json.is(value, depth),
+    )(value, path, report, key)
+  }
 }
 
 /** Checks a built-in's wire representation independently of type mappings. */

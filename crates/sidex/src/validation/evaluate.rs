@@ -14,6 +14,7 @@ use super::Expr;
 use super::Operand;
 use crate::View;
 use crate::encode::RecordView;
+use crate::formats::json::repr::widen;
 use crate::types::JsonValue;
 
 /// Evaluates an expression and returns the code of the violation, if any.
@@ -141,7 +142,7 @@ fn term<'v>(view: &View<'v>) -> Result<Term<'v>, String> {
         View::U32(value) => int((*value).into()),
         View::U64(value) => int((*value).into()),
         View::Idx(value) => int(i128::try_from(*value).expect("every `usize` fits into `i128`")),
-        View::F32(value) => Scalar::Number(Number::Float((*value).into())),
+        View::F32(value) => Scalar::Number(Number::Float(widen(*value))),
         View::F64(value) => Scalar::Number(Number::Float(*value)),
         View::String(value) => Scalar::String(Cow::Borrowed(value)),
         View::Json(Cow::Borrowed(value)) => value_scalar(value)?,

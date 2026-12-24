@@ -72,7 +72,7 @@ impl<'a, K: MapKey<'a> + Clone, V: Decode<'a> + Clone> Map<'a, K, V> {
         Iter {
             repr: match self.repr {
                 Repr::Json { text, len } => {
-                    let mut reader = Reader::trusted(text);
+                    let mut reader = Reader::decoded(text);
                     let object = reader.object().expect("decoded maps are objects");
                     IterRepr::Json {
                         reader,
@@ -161,12 +161,8 @@ impl<'a, K: MapKey<'a>, V: Decode<'a>> Decode<'a> for Map<'a, K, V> {
         let mut object = reader.object()?;
         let mut len = 0;
         while let Some(key) = object.next_key(reader)? {
-            if reader.is_trusted() {
-                reader.skip()?;
-            } else {
-                K::decode_key(key).map_err(|kind| object.key_error(kind))?;
-                V::decode(reader)?;
-            }
+            K::decode_key(key).map_err(|kind| object.key_error(kind))?;
+            V::decode(reader)?;
             len += 1;
         }
         Ok(Self {

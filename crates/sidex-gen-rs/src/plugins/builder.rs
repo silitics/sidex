@@ -44,12 +44,23 @@ impl Plugin for Builder {
         let init = init_required.chain(init_defaulted);
         let setters = fields.iter().map(|field| setters(ctx, field));
 
+        // The default values of generic fields depend on the type arguments.
+        let defaulted_types = defaulted
+            .iter()
+            .filter(|field| !field.def.is_optional && field.def.typ.has_type_vars())
+            .map(|field| &field.ty)
+            .collect::<Vec<_>>();
+        let bounds = (!defaulted_types.is_empty()).then(|| {
+            quote! { where #(#defaulted_types: ::std::default::Default),* }
+        });
+
         let RsType { ident, vars, .. } = ty;
         let params = (!vars.is_empty()).then(|| quote! { <#(#vars),*> });
         let docs = format!("Creates a new [`{}`].", ident.unraw());
-        let default_impl = required.is_empty().then(|| {
+        let has_default_impl = required.is_empty() && !ty.derives("Default");
+        let default_impl = has_default_impl.then(|| {
             quote! {
-                impl <#(#vars,)*> ::std::default::Default for #ident <#(#vars,)*> {
+                impl <#(#vars,)*> ::std::default::Default for #ident <#(#vars,)*> #bounds {
                     fn default() -> Self {
                         Self::new()
                     }
@@ -59,7 +70,7 @@ impl Plugin for Builder {
         Ok(quote! {
             impl #params #ident #params {
                 #[doc = #docs]
-                pub fn new(#(#args),*) -> Self {
+                pub fn new(#(#args),*) -> Self #bounds {
                     Self {
                         #(#init),*
                     }

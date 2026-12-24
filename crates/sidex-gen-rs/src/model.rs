@@ -6,6 +6,7 @@
 
 use proc_macro2::Ident;
 use proc_macro2::TokenStream;
+use proc_macro2::TokenTree;
 use quote::quote;
 use sidex_attrs_api::Stability;
 use sidex_attrs_json::JsonFieldAttrs;
@@ -27,14 +28,22 @@ pub struct RsType<'ir> {
     pub docs: String,
     /// Lifecycle attributes of the definition.
     pub stability: Stability,
-    /// Outer attributes other than the documentation. They do not apply to
-    /// aliases.
+    /// Traits that the type derives.
+    pub derives: Vec<TokenStream>,
+    /// Outer attributes other than the documentation, including the derived traits. They
+    /// do not apply to aliases.
     pub attrs: TokenStream,
     /// Definition of the type.
     pub kind: RsTypeKind<'ir>,
 }
 
 impl RsType<'_> {
+    /// Whether the type derives the trait `name` of the standard library.
+    pub fn derives(&self, name: &str) -> bool {
+        let mut tokens = self.derives.iter().cloned().flatten();
+        tokens.any(|token| matches!(token, TokenTree::Ident(ident) if ident == name))
+    }
+
     /// Generates the type with its own type parameters as arguments.
     pub fn self_ty(&self) -> TokenStream {
         let Self { ident, vars, .. } = self;

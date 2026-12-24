@@ -68,6 +68,15 @@ builtins! {
 }
 
 impl Builtin {
+    /// Whether values of the builtin can be the keys of maps, which are strings in JSON.
+    pub fn is_map_key(self) -> bool {
+        match self {
+            Self::F32 | Self::F64 => false,
+            Self::String | Self::Uuid | Self::Timestamp | Self::Date => true,
+            _ => self.is_number(),
+        }
+    }
+
     /// Whether the builtin is an integer or floating-point type.
     pub fn is_number(self) -> bool {
         matches!(

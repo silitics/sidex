@@ -17,7 +17,7 @@ fn rejects_nonrecord_json_inline_fields() {
         let source = format!(
             "alias Alias<T>: T\nwrapper Wrapped<T>: T\n\
              variant Choice {{ Case: string }}\nopaque Native\n\
-             record Envelope<T> {{ #[json(inline)] payload: {typ} }}\n"
+             record Envelope<T> {{ #[json(inline)] payload: {typ}, other: T }}\n"
         );
         assert_eq!(
             errors(&source),
@@ -388,6 +388,53 @@ fn rejects_invalid_json_fallback_cases() {
     ] {
         let source = format!("variant Choice {{ Known, {cases} }}");
         assert_eq!(errors(&source), [error], "{cases}");
+    }
+}
+
+/// A type argument may add a field with the name of the tag.
+#[test]
+fn rejects_json_tag_collisions_of_type_arguments() {
+    let generic = "variant Choice<T> { Known: T, #[json(fallback)] Other: T }
+                   record Tagged { tag: string } record Untagged { name: string }";
+    for (usage, is_valid) in [
+        ("alias A: Choice<Tagged>", false),
+        ("record A<T> { a: Choice<T> } alias B: A<Tagged>", false),
+        ("alias A: Choice<Untagged>", true),
+        ("alias A: Choice<Wrapped> wrapper Wrapped: Tagged", true),
+    ] {
+        let error = "JSON field name `tag` occurs more than once: `Choice::Known.tag` conflicts \
+                     with `Choice::Known tag`.";
+        let expected = if is_valid { &[][..] } else { &[error] };
+        assert_eq!(errors(&format!("{generic} {usage}")), expected, "{usage}");
+    }
+}
+
+/// Keys of maps are strings in JSON.
+#[test]
+fn rejects_invalid_map_keys() {
+    let schema = "opaque Native wrapper Id: uuid wrapper Flag: bool alias Name: string
+                  variant Color { Red } record Generic<K, V> { a: [K: V], b: [K: string] }";
+    for (typ, name) in [
+        ("bool", "bool"),
+        ("f64", "f64"),
+        ("json", "json"),
+        ("[u8]", "Sequence"),
+        ("Flag", "Flag"),
+        ("Color", "Color"),
+    ] {
+        for source in [
+            format!("{schema} record A {{ a: [{typ}: u8] }}"),
+            format!("{schema} record A {{ a: [{typ}: u8], b: Generic<string, u8> }}"),
+            format!("{schema} alias A: Generic<{typ}, u8>"),
+            format!("{schema} record A<T> {{ a: [{typ}: T] }} alias B: A<u8> alias C: A<string>"),
+        ] {
+            let error = format!("The type `{name}` cannot be the key of a map.");
+            assert_eq!(errors(&source), [error], "{source}");
+        }
+    }
+    for typ in ["string", "u64", "idx", "date", "Id", "Name", "Native"] {
+        let source = format!("{schema} record A {{ a: [{typ}: u8], b: Generic<{typ}, u8> }}");
+        assert_eq!(errors(&source), Vec::<String>::new(), "{typ}");
     }
 }
 

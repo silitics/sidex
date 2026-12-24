@@ -1363,6 +1363,7 @@ dependencies = [
  "sidex-core",
  "sidex-gen",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

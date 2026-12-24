@@ -212,6 +212,11 @@ test("opaque shapes reject non-JSON values and allow repeated noncyclic referenc
     JSON.parse("[".repeat(depth) + "]".repeat(depth))
   assert.ok(any.is(nested(127)))
   assert.equal(any.is(nested(128)), false)
+  const surrounded = checker(() =>
+    record([["value", jsonShape(["any"]), false]]),
+  )
+  assert.ok(surrounded.is({ value: nested(126) }))
+  assert.equal(surrounded.is({ value: nested(127) }), false)
   assert.equal(any.is(nested(100_000)), false)
   assert.ok(checker(() => jsonShape(["null", "string"])).is(null))
   assert.equal(checker(() => jsonShape(["object"])).is([]), false)

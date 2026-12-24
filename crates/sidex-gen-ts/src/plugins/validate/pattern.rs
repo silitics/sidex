@@ -64,10 +64,8 @@ fn write_ast(output: &mut String, ast: &Ast) -> Result<(), String> {
         Ast::Repetition(repetition) => write_repetition(output, repetition)?,
         Ast::Group(group) => {
             match &group.kind {
-                GroupKind::CaptureIndex(_) => output.push('('),
-                GroupKind::CaptureName { name, .. } => {
-                    output.push_str(&format!("(?<{}>", name.name));
-                }
+                // Rules do not use captures, and JavaScript allows fewer names.
+                GroupKind::CaptureIndex(_) | GroupKind::CaptureName { .. } => output.push('('),
                 GroupKind::NonCapturing(flags) if flags.items.is_empty() => output.push_str("(?:"),
                 GroupKind::NonCapturing(_) => return Err(unsupported("inline flags")),
             }
@@ -210,7 +208,7 @@ mod tests {
         for (pattern, translated) in [
             ("^[A-Z]{2}-[0-9]{4}$", "^[A-Z]{2}-[0-9]{4}$"),
             (r"\A(?:a|b)+?\z", "^(?:a|b)+?$"),
-            (r"(?P<year>\d{4,})", r"(?<year>\p{Nd}{4,})"),
+            (r"(?P<year>\d{4,})", r"(\p{Nd}{4,})"),
             (
                 r"[\w\-.]*",
                 r"[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}\-\.]*",

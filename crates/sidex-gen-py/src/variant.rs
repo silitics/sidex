@@ -18,7 +18,9 @@ use sidex_gen::ir;
 
 use crate::context::SchemaCtx;
 use crate::context::schema_alias;
+use crate::record::allocate_names;
 use crate::record::attr_names as record_attr_names;
+use crate::record::payload_field;
 use crate::record::plain_field;
 use crate::record::record_field;
 use crate::syntax::AttrNames;
@@ -254,7 +256,8 @@ impl Models<'_> {
     fn external(&self, case: &Case, typ: &ir::Type) -> Code {
         let typ = self.ctx.resolve_type(self.def, typ);
         let field = plain_field("value", &case.json_name, &typ, None);
-        model(case, vec![field], Some(field_payload("value", &typ)))
+        let payload = field_payload("value", &typ);
+        model("_sidex.ExternalCase", case, vec![field], Some(payload))
     }
 
     /// Generates the model of an internally or adjacently tagged case.
@@ -268,7 +271,7 @@ impl Models<'_> {
             Some(&tag_value),
         )];
         let Some(typ) = &case.def.typ else {
-            return Ok(model(case, fields, None));
+            return Ok(model("_sidex.Model", case, fields, None));
         };
         let is_merged = self
             .attrs
@@ -278,21 +281,26 @@ impl Models<'_> {
             && let ir::TypeKind::Instance(instance) = &resolved.kind
             && let ir::DefKind::RecordType(record) = &self.ctx.unit[instance.def].kind
         {
-            let record_fields = record.fields.iter();
-            let names = record_fields
-                .map(|field| names.allocate(field.name.as_str()))
-                .collect::<Vec<_>>();
+            let record_def = &self.ctx.unit[instance.def];
+            let names = allocate_names(self.ctx, record_def, record, &mut names)?;
             fields.extend(self.merged_fields(instance, record, &names)?);
             let typ = self.ctx.resolve_type(self.def, &resolved);
-            self.merged_payload(instance.def, record, &names, &typ)
+            self.merged_payload(instance.def, record, &names, &typ)?
         } else {
             let json_name = self.attrs.content_name(&case.attrs);
             let name = names.allocate(json_name);
             let typ = self.ctx.resolve_type(self.def, typ);
-            fields.push(plain_field(&name, json_name, &typ, None));
+            let is_type_var = matches!(resolved.kind, ir::TypeKind::TypeVar(_));
+            fields.push(
+                if is_type_var && self.attrs.may_merge_payload(&case.attrs) {
+                    payload_field(&name, json_name, &typ)
+                } else {
+                    plain_field(&name, json_name, &typ, None)
+                },
+            );
             field_payload(&name, &typ)
         };
-        Ok(model(case, fields, Some(payload)))
+        Ok(model("_sidex.Model", case, fields, Some(payload)))
     }
 
     /// Generates the model of the fallback case, whose payload is the entire
@@ -349,7 +357,9 @@ impl Models<'_> {
             r#"
 
 
-            class @class_name(pydantic.RootModel[@typ]@generic_base):
+            class @class_name(pydantic.RootModel[_typing.Any]@generic_base):
+                root: @typ
+
                 @(@body)*
             "#
         )
@@ -388,8 +398,8 @@ impl Models<'_> {
         record: &ir::RecordTypeDef,
         names: &[String],
         typ: &str,
-    ) -> Code {
-        let args = record_attr_names(self.ctx, record)
+    ) -> Result<Code> {
+        let args = record_attr_names(self.ctx, &self.ctx.unit[def_ref], record)?
             .iter()
             .zip(names)
             .map(|(param, name)| format!("{param}=self.{name}"))
@@ -404,18 +414,18 @@ impl Models<'_> {
             let alias = schema_alias(schema);
             quote!("from . import @module as @alias")
         });
-        quote!(
+        Ok(quote!(
             r#"
             def payload(self) -> "@typ":
                 @(@import)*
                 return @typ(@args)
             "#
-        )
+        ))
     }
 }
 
-/// Generates a model with the given fields and method `payload`.
-fn model(case: &Case, fields: Vec<Code>, payload: Option<Code>) -> Code {
+/// Generates a model with the given base class, fields, and method `payload`.
+fn model(base: &str, case: &Case, fields: Vec<Code>, payload: Option<Code>) -> Code {
     let class_name = &case.class_name;
     let generic_base = generic_base(&case.vars);
     let body = class_body(fields, payload);
@@ -423,7 +433,7 @@ fn model(case: &Case, fields: Vec<Code>, payload: Option<Code>) -> Code {
         r#"
 
 
-        class @class_name(_sidex.Model@generic_base):
+        class @class_name(@base@generic_base):
             model_config = pydantic.ConfigDict(populate_by_name=True, serialize_by_alias=True, defer_build=True)
 
             @(@body)*

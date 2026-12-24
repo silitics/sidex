@@ -329,7 +329,7 @@ impl Translator<'_> {
     ) -> Result<SchemaObject> {
         if attrs.is_payload_merged(self.unit, case_attrs, typ) {
             let payload = self.merged_schema(typ)?;
-            return schemas::merge_tag(&attrs.tag, name, payload);
+            return Ok(schemas::merge_tag(&attrs.tag, name, payload));
         }
         match attrs.tagged {
             JsonTaggedAttr::Externally => {

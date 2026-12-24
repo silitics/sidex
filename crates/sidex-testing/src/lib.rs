@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use serde::Deserialize;
 use serde::Serialize;
 use sidex_core::Program;
 use sidex_core::bundle::Manifest;
@@ -98,6 +99,56 @@ pub fn compile_schemas(schemas: &[(&str, &str)]) -> (CompiledBundle, Report) {
         }
     });
     (compiled, ctx.report())
+}
+
+/// JSON document that all runtimes must treat alike.
+#[derive(Debug)]
+pub struct Document {
+    /// Name of the type in the schema `conformance` of the bundle `tests/json`.
+    pub typ: String,
+    /// Text of the document.
+    pub text: String,
+    /// Text of the document after decoding and encoding it, or [`None`] if the document
+    /// must not decode.
+    pub canonical: Option<String>,
+}
+
+/// Loads the documents in `tests/json/conformance.toml`.
+pub fn conformance_documents() -> Vec<Document> {
+    #[derive(Default, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    struct Cases {
+        canonical: Vec<String>,
+        accepted: Vec<(String, String)>,
+        rejected: Vec<String>,
+    }
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/json/conformance.toml");
+    let text = fs::read_to_string(path).unwrap();
+    let types = toml::from_str::<BTreeMap<String, Cases>>(&text).unwrap();
+    let documents = types.into_iter().flat_map(|(typ, cases)| {
+        let canonical = cases
+            .canonical
+            .into_iter()
+            .map(|text| (text.clone(), Some(text)));
+        let accepted = cases
+            .accepted
+            .into_iter()
+            .map(|(text, canonical)| (text, Some(canonical)));
+        let rejected = cases.rejected.into_iter().map(|text| (text, None));
+        let documents = canonical
+            .chain(accepted)
+            .chain(rejected)
+            .collect::<Vec<_>>();
+        documents.into_iter().map(move |(text, canonical)| {
+            Document {
+                typ: typ.clone(),
+                text,
+                canonical,
+            }
+        })
+    });
+    documents.collect()
 }
 
 /// Returns the messages of all diagnostics.

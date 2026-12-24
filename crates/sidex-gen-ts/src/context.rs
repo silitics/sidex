@@ -13,6 +13,7 @@ use sidex_gen::ir;
 use crate::config;
 use crate::config::Config;
 use crate::type_expr::TypeExpr;
+use crate::type_expr::ts_ident;
 
 /// Context of the code generated for a bundle.
 #[derive(Clone)]
@@ -90,19 +91,22 @@ impl SchemaCtx<'_> {
             .bundle_ctx
             .unit
             .def_path(&self.bundle_ctx.unit[def_ref]);
+        let name = ts_ident(path.def);
         if def_ref.bundle != self.bundle_ctx.bundle_idx {
-            format!("__bundle_{}.{}.{}", path.bundle, path.schema, path.def)
+            format!("__bundle_{}.{}.{name}", path.bundle, path.schema)
         } else if def_ref.schema != self.schema_idx {
-            format!("__schema_{}.{}", path.schema, path.def)
+            format!("__schema_{}.{name}", path.schema)
         } else {
-            path.def.to_owned()
+            name
         }
     }
 
     /// The TypeScript type for `typ`, which occurs in the definition `def`.
     pub fn resolve_type(&self, def: &ir::Def, typ: &ir::Type) -> TypeExpr {
         let instance = match &typ.kind {
-            ir::TypeKind::TypeVar(var) => return TypeExpr::name(def[var.idx].name.as_str()),
+            ir::TypeKind::TypeVar(var) => {
+                return TypeExpr::name(&ts_ident(def[var.idx].name.as_str()));
+            }
             ir::TypeKind::Instance(instance) => instance,
         };
         let args = instance
@@ -145,7 +149,7 @@ pub fn type_params(def: &ir::Def) -> Code {
     let vars = def
         .vars
         .iter()
-        .map(|var| Code::from(var.name.as_str()))
+        .map(|var| Code::from(ts_ident(var.name.as_str())))
         .collect::<Vec<_>>();
     if vars.is_empty() {
         Code::new()

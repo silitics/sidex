@@ -100,3 +100,9 @@ wrapper ValidatedList<T>: [T]
 
 record Dictionary<K, V> { entries: [K: V] }
 alias Table: Dictionary<Id, Task>
+
+// TypeScript reserves the names of these types.
+record object<any> {
+    value: any,
+}
+wrapper function: object<bool>

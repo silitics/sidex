@@ -69,7 +69,7 @@ impl<'a, T: Decode<'a> + Clone> Seq<'a, T> {
         Iter {
             repr: match self.repr {
                 Repr::Json { text, len } => {
-                    let mut reader = Reader::trusted(text);
+                    let mut reader = Reader::decoded(text);
                     let array = reader.array().expect("decoded sequences are arrays");
                     IterRepr::Json {
                         reader,
@@ -145,11 +145,7 @@ impl<'a, T: Decode<'a>> Decode<'a> for Seq<'a, T> {
         let mut array = reader.array()?;
         let mut len = 0;
         while array.next(reader)? {
-            if reader.is_trusted() {
-                reader.skip()?;
-            } else {
-                T::decode(reader)?;
-            }
+            T::decode(reader)?;
             len += 1;
         }
         Ok(Self {

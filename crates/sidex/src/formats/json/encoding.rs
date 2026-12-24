@@ -5,6 +5,7 @@ use base64::Engine;
 use super::Tagging;
 use super::repr::BASE64;
 use super::repr::non_finite;
+use super::repr::widen;
 use super::repr::with_display;
 use crate::encode::EncodeError;
 use crate::encode::MapView;
@@ -83,12 +84,7 @@ fn float32(value: f32, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
     if !value.is_finite() {
         return f(ValueView::String(non_finite(value.into())));
     }
-    // Converting with `as` would turn `0.1` into `0.10000000149011612`. Going
-    // through the shortest decimal of the `f32` keeps `0.1`, which denotes the
-    // same `f32` when read back.
-    let value = with_display(value, |text| text.parse::<f64>())
-        .expect("finite floats format as parsable decimals");
-    f(ValueView::Float(value))
+    f(ValueView::Float(widen(value)))
 }
 
 fn variant(variant: &dyn VariantView, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {

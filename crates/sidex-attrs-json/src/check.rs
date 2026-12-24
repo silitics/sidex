@@ -12,6 +12,7 @@ use sidex_diagnostics::Diagnostic;
 use sidex_diagnostics::Label;
 use sidex_diagnostics::Result;
 use sidex_ir as ir;
+use sidex_ir::Builtin;
 
 use crate::JsonTaggedAttr;
 use crate::JsonVariantAttrs;
@@ -23,8 +24,10 @@ use crate::variant_attrs;
 use crate::variant_type_attrs;
 
 /// Rejects invalid attributes, invalid inline fields, ambiguous names of fields and
-/// cases, and invalid fallback cases.
-pub fn check(unit: &ir::Ir) {
+/// cases, invalid fallback cases, and maps with invalid keys.
+///
+/// The `instances` are those that [`ir::Ir::instances`] returns.
+pub fn check(unit: &ir::Ir, instances: &[ir::InstanceType]) {
     for (idx, def) in unit.defs.iter().enumerate() {
         let result = match &def.kind {
             ir::DefKind::OpaqueType(_) => check_opaque(def),
@@ -36,6 +39,95 @@ pub fn check(unit: &ir::Ir) {
             error.emit();
         }
     }
+    check_map_keys(unit, instances);
+    for instance in instances {
+        // Checking the definition has already reported invalid attributes.
+        let _ = check_instantiated_payloads(unit, instance);
+    }
+}
+
+/// Checks that the keys of maps have a representation as strings.
+fn check_map_keys(unit: &ir::Ir, instances: &[ir::InstanceType]) {
+    // Instances of a generic definition share the keys that do not depend on arguments.
+    let mut reported = HashSet::new();
+    for instance in instances {
+        if unit.builtin(&unit[instance.def]) != Some(Builtin::Map) {
+            continue;
+        }
+        let key = &instance.subst[0];
+        if !is_map_key(unit, key) && reported.insert(key.span.clone()) {
+            let name = unit.type_def(key).map(|def| def.name.as_str());
+            let name = name.expect("type variables should be valid");
+            Diagnostic::error(format!("The type `{name}` cannot be the key of a map."))
+                .with_labeled_span(key.span.clone(), "invalid key type")
+                .with_help("Use strings, integers, UUIDs, timestamps, dates, or wrappers of them.")
+                .emit();
+        }
+    }
+}
+
+/// Whether values of the type `typ` are strings in the JSON representation of map keys.
+///
+/// Opaque types may be, depending on the types that generators map them to.
+fn is_map_key(unit: &ir::Ir, typ: &ir::Type) -> bool {
+    let ir::TypeKind::Instance(instance) = &typ.kind else {
+        return true;
+    };
+    let def = &unit[instance.def];
+    let inner = match &def.kind {
+        ir::DefKind::OpaqueType(_) => return unit.builtin(def).is_none_or(Builtin::is_map_key),
+        ir::DefKind::TypeAlias(alias) => &alias.aliased,
+        ir::DefKind::WrapperType(wrapper) => &wrapper.wrapped,
+        _ => return false,
+    };
+    is_map_key(unit, &inner.substitute(&instance.subst))
+}
+
+/// Checks the record payloads that a variant only merges because of its type arguments.
+fn check_instantiated_payloads(unit: &ir::Ir, instance: &ir::InstanceType) -> Result<()> {
+    let def = &unit[instance.def];
+    let ir::DefKind::VariantType(variant) = &def.kind else {
+        return Ok(());
+    };
+    let attrs = variant_type_attrs(def)?;
+    for case in &variant.variants {
+        let case_attrs = variant_attrs(case)?;
+        let Some(typ) = &case.typ else { continue };
+        if !case_attrs.fallback && !attrs.is_payload_merged(unit, &case_attrs, typ) {
+            check_merged_payload(
+                unit,
+                def,
+                &attrs,
+                case,
+                &case_attrs,
+                &typ.substitute(&instance.subst),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The keys that each field of the record `def` reads from the JSON object, including its
+/// aliases. Inline fields read the keys of their own record.
+pub fn json_keys(
+    unit: &ir::Ir,
+    def: &ir::Def,
+    record: &ir::RecordTypeDef,
+) -> Result<Vec<Vec<String>>> {
+    let attrs = record_type_attrs(def)?;
+    let keys = record.fields.iter().map(|field| {
+        let field_attrs = field_attrs(field)?;
+        if !field_attrs.inline {
+            let name = attrs.field_name(field, &field_attrs);
+            return Ok(iter::once(name).chain(field_attrs.aliases).collect());
+        }
+        let inner = unit
+            .wrapped_record(&field.typ)
+            .expect("the compiler should reject inline fields of other types");
+        let fields = FlattenedFields::new(unit).record(inner.def.def, &inner.subst, "")?;
+        Ok(fields.into_iter().map(|field| field.name).collect())
+    });
+    keys.collect()
 }
 
 fn check_opaque(def: &ir::Def) -> Result<()> {
@@ -136,7 +228,8 @@ fn check_variant(unit: &ir::Ir, def: &ir::Def, variant: &ir::VariantTypeDef) -> 
     check_case_names(&attrs, &cases);
     for (case, case_attrs) in &cases {
         if let Some(typ) = &case.typ {
-            check_tag_name(unit, def, &attrs, case, case_attrs, typ)?;
+            check_content_name(unit, &attrs, case, case_attrs, typ);
+            check_merged_payload(unit, def, &attrs, case, case_attrs, typ)?;
         }
     }
     Ok(())
@@ -205,8 +298,28 @@ fn check_fallback_cases(def: &ir::Def, cases: &[(&ir::Variant, JsonVariantAttrs)
     }
 }
 
-/// Checks that the payload `typ` of a case has no field with the name of the tag.
-fn check_tag_name(
+/// Checks that the tag and the content of a case have different names.
+fn check_content_name(
+    unit: &ir::Ir,
+    attrs: &JsonVariantTypeAttrs,
+    case: &ir::Variant,
+    case_attrs: &JsonVariantAttrs,
+    typ: &ir::Type,
+) {
+    let content = attrs.content_name(case_attrs);
+    let has_content = matches!(
+        attrs.tagged,
+        JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently
+    ) && !attrs.is_payload_merged(unit, case_attrs, typ);
+    if has_content && attrs.tag == content {
+        let message = format!("The tag and the payload have the same JSON name `{content}`.");
+        report(&case.span, &message, "the payload would replace the tag");
+    }
+}
+
+/// Checks that the payload `typ` of a case, if merged into the object with the tag, has
+/// no field with the name of the tag.
+fn check_merged_payload(
     unit: &ir::Ir,
     def: &ir::Def,
     attrs: &JsonVariantTypeAttrs,
@@ -214,18 +327,7 @@ fn check_tag_name(
     case_attrs: &JsonVariantAttrs,
     typ: &ir::Type,
 ) -> Result<()> {
-    if !matches!(
-        attrs.tagged,
-        JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently
-    ) {
-        return Ok(());
-    }
     if !attrs.is_payload_merged(unit, case_attrs, typ) {
-        let content = attrs.content_name(case_attrs);
-        if attrs.tag == content {
-            let message = format!("The tag and the payload have the same JSON name `{content}`.");
-            report(&case.span, &message, "the payload would replace the tag");
-        }
         return Ok(());
     }
     let record = unit

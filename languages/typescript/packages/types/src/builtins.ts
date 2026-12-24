@@ -17,14 +17,15 @@ import { isDate, parseTimestamp } from "./temporal.js"
 /**
  * A string.
  *
- * We do not need `Nominal` here because any `string` is a valid Sidex string.
+ * We do not need `Nominal` here because any `string` without lone surrogates is a valid
+ * Sidex string.
  */
 export type String = string
 
 export const String = {
-  /** Checks a JSON string without coercion. */
+  /** Checks a JSON string without coercion. Lone surrogates are not valid Unicode. */
   is(value: unknown): value is String {
-    return typeof value === "string"
+    return typeof value === "string" && !/\p{Surrogate}/u.test(value)
   },
 }
 
@@ -434,10 +435,11 @@ export type Json =
 export const Json = {
   /**
    * Checks JSON values, rejecting JavaScript-only values, cycles, and values
-   * nested deeper than {@link MAX_DEPTH}.
+   * nested deeper than {@link MAX_DEPTH}. The `depth` is the number of arrays and
+   * objects around the value.
    */
-  is(value: unknown): value is Json {
-    return isJsonValue(value)
+  is(value: unknown, depth = 0): value is Json {
+    return isJsonValue(value, depth, new Set())
   },
 }
 
@@ -475,10 +477,11 @@ export function entries<K extends string, V>(
 /** Checks containers without requiring a JSON serialization round trip. */
 function isJsonValue(
   value: unknown,
-  ancestors = new Set<object>(),
+  depth: number,
+  ancestors: Set<object>,
 ): value is Json {
-  if (value === null || typeof value === "string" || typeof value === "boolean")
-    return true
+  if (value === null || typeof value === "boolean") return true
+  if (typeof value === "string") return String.is(value)
   if (typeof value === "number") return Number.isFinite(value)
   if (
     typeof value !== "object" ||
@@ -487,11 +490,12 @@ function isJsonValue(
       Object.getPrototypeOf(value) !== null)
   )
     return false
-  if (ancestors.has(value) || ancestors.size >= MAX_DEPTH) return false
+  if (ancestors.has(value) || depth >= MAX_DEPTH) return false
   ancestors.add(value)
-  const valid = (
-    Array.isArray(value) ? Array.from(value) : Object.values(value)
-  ).every((item) => isJsonValue(item, ancestors))
+  const items = Array.isArray(value)
+    ? Array.from(value)
+    : [...Object.keys(value), ...Object.values(value)]
+  const valid = items.every((item) => isJsonValue(item, depth + 1, ancestors))
   ancestors.delete(value)
   return valid
 }

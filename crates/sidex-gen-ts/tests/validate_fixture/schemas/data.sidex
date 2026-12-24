@@ -59,6 +59,19 @@ record Owner {
     name: string,
 }
 
+record Inlined {
+    #[json(inline)]
+    #[validate({ _.size >= 3 })]
+    step: Step,
+}
+
+// Strings are ordered by code point, not by UTF-16 code unit.
+#[validate({ _.first < _.last })]
+record Order {
+    first: string,
+    last: string,
+}
+
 record Blob {
     #[validate({ _.size == 3 })]
     data: bytes,

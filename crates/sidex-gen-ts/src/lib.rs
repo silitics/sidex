@@ -28,6 +28,7 @@ use crate::context::BundleCtx;
 use crate::context::SchemaCtx;
 use crate::plugins::Plugin;
 pub use crate::type_expr::TypeExpr;
+use crate::type_expr::ts_ident;
 
 /// Implements [`Generator`] for TypeScript.
 #[derive(Clone)]
@@ -100,7 +101,7 @@ fn generate_schema(ctx: &SchemaCtx, plugins: &[Arc<dyn Plugin + Sync>]) -> Resul
         .unit
         .defs_of(ctx.schema_idx)
         .map(|(_, def)| {
-            let name = def.name.as_str();
+            let name = ts_ident(def.name.as_str());
             let items = collect(plugins, |plugin| plugin.visit_def(ctx, def))?;
             let members = collect(plugins, |plugin| plugin.visit_def_value(ctx, def))?;
             Ok(quote!(

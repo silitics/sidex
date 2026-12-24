@@ -1,4 +1,5 @@
 import * as data from "./generated/data"
+import * as conformance from "./json/conformance"
 import * as wire from "./json/data"
 import * as runtime from "./types/index"
 import { ValidationReport } from "./validate/index"
@@ -48,6 +49,20 @@ const checks: Record<string, Checker<unknown>> = {
   i8map: runtime.checker(() =>
     runtime.map(runtime.builtin("i8"), runtime.builtin("string")),
   ),
+}
+for (const typ of [
+  "Scalars",
+  "Keys",
+  "Collections",
+  "Text",
+  "Generics",
+  "External",
+  "ExternalFallback",
+  "Fallback",
+  "Swapped",
+  "Inline",
+] as const) {
+  checks[`conformance::${typ}`] = conformance[typ]
 }
 for (const name of [
   "i8",

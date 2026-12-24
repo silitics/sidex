@@ -222,7 +222,7 @@ impl<'cx> Ctx<'cx> {
         }
         let def = &self.unit[instance.def];
         if let Some(builtin) = self.unit.builtin(def) {
-            return Ok(is_map_key(builtin));
+            return Ok(builtin.is_map_key());
         }
         Ok(match &def.kind {
             ir::DefKind::WrapperType(wrapper) if def.vars.is_empty() => {
@@ -312,15 +312,6 @@ fn borrows(builtin: Builtin) -> bool {
         builtin,
         Builtin::String | Builtin::Bytes | Builtin::Json | Builtin::Sequence | Builtin::Map
     )
-}
-
-/// Whether a builtin can be the key of a map.
-fn is_map_key(builtin: Builtin) -> bool {
-    match builtin {
-        Builtin::F32 | Builtin::F64 => false,
-        Builtin::String | Builtin::Uuid | Builtin::Timestamp | Builtin::Date => true,
-        _ => builtin.is_number(),
-    }
 }
 
 /// Returns the Rust type of a builtin.

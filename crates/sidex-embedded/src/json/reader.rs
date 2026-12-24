@@ -41,9 +41,6 @@ pub struct Reader<'a> {
     pos: usize,
     /// Remaining nesting depth.
     depth: usize,
-    /// Indicates whether the input has already been decoded successfully as the
-    /// values read from it.
-    trusted: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -53,7 +50,6 @@ impl<'a> Reader<'a> {
             input,
             pos: 0,
             depth: DEFAULT_MAX_DEPTH,
-            trusted: false,
         }
     }
 
@@ -62,22 +58,11 @@ impl<'a> Reader<'a> {
         Self { depth, ..self }
     }
 
-    /// Creates a reader for input that has already been decoded successfully as
-    /// the values read from it.
+    /// Creates a reader for the text of a value that has already been decoded.
     ///
-    /// Sequences and maps only skip their items when reading trusted input.
-    /// The depth was checked when decoding the input, so it is not limited.
-    pub(crate) const fn trusted(input: &'a [u8]) -> Self {
-        Self {
-            input,
-            pos: 0,
-            depth: usize::MAX,
-            trusted: true,
-        }
-    }
-
-    pub(crate) fn is_trusted(&self) -> bool {
-        self.trusted
+    /// The depth was checked when decoding the value, so it is not limited.
+    pub(crate) const fn decoded(input: &'a [u8]) -> Self {
+        Self::new(input).with_max_depth(usize::MAX)
     }
 
     /// Creates an error at the start of the next value.

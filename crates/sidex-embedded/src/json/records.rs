@@ -149,7 +149,8 @@ impl<'a> Reader<'a> {
     /// Reads the value of an externally tagged variant.
     ///
     /// The inner result is an error if the value is neither a string nor a map
-    /// with a single entry. Such values may belong to a fallback case.
+    /// with a single entry. Such values may belong to a fallback case. If the key
+    /// occurs repeatedly, the last entry counts.
     pub fn external(&mut self) -> Result<Result<External<'a>, DecodeError>, DecodeError> {
         let unexpected = self.error(DecodeErrorKind::Unexpected(
             "a string or a map with a single entry",
@@ -163,15 +164,15 @@ impl<'a> Reader<'a> {
             }
         }
         let mut object = self.object()?;
-        let mut entry = None;
-        let mut entries = 0;
+        let mut entry: Option<(Str<'a>, Reader<'a>)> = None;
+        let mut single = true;
         while let Some(key) = object.next_key(self)? {
+            single &= entry.as_ref().is_none_or(|(previous, _)| *previous == key);
             entry = Some((key, self.clone()));
-            entries += 1;
             self.skip()?;
         }
         Ok(match entry {
-            Some((key, payload)) if entries == 1 => Ok(External::Entry(key, payload)),
+            Some((key, payload)) if single => Ok(External::Entry(key, payload)),
             _ => Err(unexpected),
         })
     }

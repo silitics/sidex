@@ -1,0 +1,127 @@
+//! Types of the documents in `conformance.toml`.
+
+import data
+
+record Scalars {
+    bool?: bool,
+    i8?: i8,
+    u32?: u32,
+    i64?: i64,
+    u64?: u64,
+    f32?: f32,
+    f64?: f64,
+    string?: string,
+    bytes?: bytes,
+    uuid?: uuid,
+    timestamp?: timestamp,
+    date?: date,
+    any?: json,
+}
+
+record Keys {
+    i8?: [i8: bool],
+    u64?: [u64: bool],
+    idx?: [idx: bool],
+    uuid?: [uuid: bool],
+    timestamp?: [timestamp: bool],
+    date?: [date: bool],
+    wrapper?: [Number: bool],
+}
+
+#[rust(derive(PartialEq, Eq, Hash))]
+wrapper Number: u32
+
+#[json(tagged = implicitly)]
+variant List {
+    Numbers: [u32],
+    Texts: [string],
+}
+
+#[json(tagged = implicitly)]
+variant Object {
+    Numbers: [string: u32],
+    Texts: [string: string],
+}
+
+record Collections {
+    lists: [List],
+    objects: [Object],
+}
+
+#[json(tagged = implicitly)]
+variant Text {
+    Id: uuid,
+    At: timestamp,
+    Day: date,
+    Count: u32,
+    Bytes: bytes,
+    Text: string,
+}
+
+record Point {
+    x: u32,
+}
+
+alias PointAlias: Point
+
+wrapper PointWrapper: Point
+
+variant Generic<T> {
+    Known: T,
+    Many: [T],
+    Empty,
+}
+
+record GenericHolder<T> {
+    value: Generic<T>,
+}
+
+record Generics {
+    record?: Generic<Point>,
+    alias?: Generic<PointAlias>,
+    wrapper?: Generic<PointWrapper>,
+    scalar?: Generic<u8>,
+    holder?: GenericHolder<PointAlias>,
+}
+
+#[json(tagged = externally)]
+variant External {
+    Number: u32,
+    Empty,
+}
+
+#[json(tagged = externally)]
+variant ExternalFallback {
+    Number: u32,
+    Empty,
+    #[json(fallback)]
+    Other: json,
+}
+
+/// The payload is a variant that the schema defines later.
+variant Fallback {
+    Known: u32,
+    #[json(fallback)]
+    Other: Later,
+}
+
+#[json(tagged = implicitly)]
+variant Later {
+    Tagged: data::Point,
+    Text: string,
+}
+
+/// The name of a field is the key of another one.
+record Swapped {
+    #[json(name = "id")]
+    user_id?: string,
+    #[json(name = "user_id")]
+    legacy_id?: string,
+}
+
+record Inline {
+    #[json(inline)]
+    point: Point,
+    #[json(name = "point")]
+    label: string,
+}

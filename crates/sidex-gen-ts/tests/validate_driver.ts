@@ -44,10 +44,7 @@ for (const [name, wrapper, value] of [
 // Fields have validators of their own, whose paths start at the field.
 record("email", data.User.fields.email.validate("a@example.com"))
 record("empty email", data.User.fields.email.validate(""))
-record(
-  "large age",
-  data.User.fields.age.validate(200 as data.User["age"]),
-)
+record("large age", data.User.fields.age.validate(200 as data.User["age"]))
 
 // Integers with 64 bits may be strings. They are compared exactly, also beyond 2^53.
 const limits = {
@@ -105,6 +102,23 @@ record(
     owner: { "full-name": "abcdef" },
   } as unknown as data.Range),
 )
+
+// Inline fields have the path of the record that contains them.
+record("inline record", data.Inlined.validate({ size: 3 } as data.Inlined))
+record(
+  "small inline record",
+  data.Inlined.validate({ size: 2 } as data.Inlined),
+)
+
+record(
+  "strings in order",
+  data.Order.validate({ first: "a\uffff", last: "a\u{1f600}" }),
+)
+record(
+  "strings with a common prefix",
+  data.Order.validate({ first: "a", last: "ab" }),
+)
+record("equal strings", data.Order.validate({ first: "a", last: "a" }))
 
 for (const [name, value] of [
   ["blob", "AAAA"],

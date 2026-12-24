@@ -2,7 +2,9 @@
 
 use sidex::formats::json;
 use sidex_serde_tests::generated::builder::Defaults;
+use sidex_serde_tests::generated::builder::DerivedDefault;
 use sidex_serde_tests::generated::builder::Empty;
+use sidex_serde_tests::generated::builder::GenericDefault;
 use sidex_serde_tests::generated::builder::OptionalFields;
 use sidex_serde_tests::generated::builder::Required;
 
@@ -23,6 +25,15 @@ fn default_matches_zero_argument_constructor() {
         json::to_string(&defaults).unwrap(),
         json::to_string(&Defaults::new()).unwrap(),
     );
+}
+
+/// Fields whose default value depends on a type argument require it to implement
+/// `Default`, and records may also derive the trait.
+#[test]
+fn generic_and_derived_defaults() {
+    assert_eq!(GenericDefault::<u8>::default().value, 0);
+    assert_eq!(GenericDefault::<u8>::new().value, 0);
+    assert!(DerivedDefault::default().value.is_none());
 }
 
 /// An optional generic field does not require its type argument to implement

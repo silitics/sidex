@@ -108,4 +108,10 @@ fn serde_types_receive_any_value() {
         sidex::formats::json::from_str(r#"{"a":null,"b":1}"#).unwrap();
     assert_eq!(map.0["a"], None);
     assert_eq!(map.0["b"], Some(1));
+    let map: Serde<std::collections::BTreeMap<u32, bool>> =
+        sidex::formats::json::from_str(r#"{"10":true}"#).unwrap();
+    assert!(map.0[&10]);
+    let map: Serde<std::collections::BTreeMap<bool, u8>> =
+        sidex::formats::json::from_str(r#"{"true":1}"#).unwrap();
+    assert_eq!(map.0[&true], 1);
 }

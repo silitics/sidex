@@ -4,11 +4,11 @@ mod attrs;
 mod builtins;
 pub mod bundle;
 mod cycles;
-mod expansion;
 pub mod lints;
 mod lower;
 mod program;
 mod scope;
+mod type_params;
 
 pub use sidex_diagnostics as diagnostics;
 pub use sidex_ir as ir;

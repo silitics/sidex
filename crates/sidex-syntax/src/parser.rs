@@ -247,31 +247,39 @@ impl Parser {
 
 /// Types, attributes, and names.
 impl Parser {
-    /// Parses a type, which is [`ast::TypeExpr::Missing`] if there is none.
+    /// Parses a type, which is [`ast::TypeKind::Missing`] if there is none.
     fn type_expr(&mut self) -> ast::TypeExpr {
-        let typ = self.nested(|parser| {
+        let start = self.pos;
+        let kind = self.nested(|parser| {
             if parser.at(&TokenKind::Open(Delimiter::Bracket)) {
                 return Some(parser.collection_type());
             }
             let path = parser.path()?;
             let args = parser.angle_list(|parser| Some(parser.type_expr()));
-            Some(ast::TypeExpr::Instance { path, args })
+            Some(ast::TypeKind::Instance { path, args })
         });
-        typ.unwrap_or(ast::TypeExpr::Missing)
+        ast::TypeExpr {
+            kind: kind.unwrap_or(ast::TypeKind::Missing),
+            span: if self.pos == start {
+                self.next_span()
+            } else {
+                self.span_since(start)
+            },
+        }
     }
 
     /// Parses a type `[T]` or `[K: V]`.
-    fn collection_type(&mut self) -> ast::TypeExpr {
+    fn collection_type(&mut self) -> ast::TypeKind {
         self.pos += 1;
         let first = Box::new(self.type_expr());
-        let typ = if self.eat(Punctuation::Colon) {
+        let kind = if self.eat(Punctuation::Colon) {
             let value = Box::new(self.type_expr());
-            ast::TypeExpr::Map { key: first, value }
+            ast::TypeKind::Map { key: first, value }
         } else {
-            ast::TypeExpr::Sequence(first)
+            ast::TypeKind::Sequence(first)
         };
         self.expect(&TokenKind::Close(Delimiter::Bracket));
-        typ
+        kind
     }
 
     /// Parses attributes `#[…]`.
@@ -499,18 +507,22 @@ impl Parser {
         ir::Span::new(self.src, start, end)
     }
 
+    /// The span of the next token, which is empty at the end of the text.
+    fn next_span(&self) -> ir::Span {
+        match self.tokens.get(self.pos) {
+            Some(token) => token.span.clone(),
+            None => ir::Span::new(self.src, self.end, self.end),
+        }
+    }
+
     /// Reports an error at the next token, unless there already is one.
     fn error(&mut self, message: &str) {
         self.is_recovering = true;
         if self.last_error.replace(self.pos) == Some(self.pos) {
             return;
         }
-        let span = match self.tokens.get(self.pos) {
-            Some(token) => token.span.clone(),
-            None => ir::Span::new(self.src, self.end, self.end),
-        };
         Diagnostic::error(message)
-            .with_labeled_span(Some(span), message)
+            .with_labeled_span(Some(self.next_span()), message)
             .emit();
     }
 }

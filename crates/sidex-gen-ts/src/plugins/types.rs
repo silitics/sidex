@@ -22,6 +22,7 @@ use crate::context::type_params;
 use crate::jsdoc;
 use crate::type_expr::TypeExpr;
 use crate::type_expr::string_literal;
+use crate::type_expr::ts_ident;
 use crate::variant::VariantTypes;
 
 /// The plugin `types`, which is always active.
@@ -92,7 +93,7 @@ impl Plugin for Types {
             def.docs.as_deref().unwrap_or_default()
         );
         let jsdoc = jsdoc::render(&docs, &stability_of(&def.typed_attrs)?);
-        let name = def.name.as_str();
+        let name = ts_ident(def.name.as_str());
         let vars = type_params(def);
         Ok(quote!("@jsdoc export type @name@vars = @typ;"))
     }

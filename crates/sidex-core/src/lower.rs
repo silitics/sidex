@@ -133,8 +133,12 @@ struct TypeLowering<'a> {
 impl TypeLowering<'_> {
     /// Lowers a type and reports paths that do not refer to a type.
     fn lower(&self, typ: &ast::TypeExpr) -> ir::Type {
-        match typ {
-            ast::TypeExpr::Instance { path, args } => {
+        self.lower_kind(&typ.kind).with_span(Some(typ.span.clone()))
+    }
+
+    fn lower_kind(&self, kind: &ast::TypeKind) -> ir::Type {
+        match kind {
+            ast::TypeKind::Instance { path, args } => {
                 if let Some(var) = self.type_var(path) {
                     check_arity(path, 0, args.len());
                     return ir::Type::new(ir::TypeKind::TypeVar(ir::TypeVarType::new(var)));
@@ -148,14 +152,14 @@ impl TypeLowering<'_> {
                 }
                 instance(def, args.iter().map(|arg| self.lower(arg)).collect())
             }
-            ast::TypeExpr::Sequence(element) => {
+            ast::TypeKind::Sequence(element) => {
                 instance(builtin(self.program, "Sequence"), vec![self.lower(element)])
             }
-            ast::TypeExpr::Map { key, value } => {
+            ast::TypeKind::Map { key, value } => {
                 let args = vec![self.lower(key), self.lower(value)];
                 instance(builtin(self.program, "Map"), args)
             }
-            ast::TypeExpr::Missing => placeholder(self.program),
+            ast::TypeKind::Missing => placeholder(self.program),
         }
     }
 
