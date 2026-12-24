@@ -8,7 +8,7 @@ run = 'cargo run --bin sidex -- "$@"'
 
 [tasks.fmt]
 description = "Format all files using Rustfmt nightly."
-run = "cargo +nightly-2026-07-14 fmt"
+run = "cargo +nightly-2026-07-14 fmt --all"
 
 [tasks.check]
 description = "Run all CI checks (formatting + clippy)."
@@ -16,7 +16,7 @@ depends = ["check:fmt", "check:clippy"]
 
 [tasks."check:fmt"]
 description = "Verify that every Rust file is formatted by Rustfmt nightly."
-run = "cargo +nightly-2026-07-14 fmt --check"
+run = "cargo +nightly-2026-07-14 fmt --all --check"
 
 [tasks."check:clippy"]
 description = "Run Clippy across the workspace with warnings denied."
@@ -33,54 +33,35 @@ depends = ["test:rust", "test:py"]
 
 [tasks."test:rust"]
 description = "Run Rust tests."
-run = "cargo test"
+run = "cargo test --workspace --all-features"
 
 [tasks."test:py"]
 description = "Run Python integration tests for the Python backend."
 dir = "tests/py"
 run = "uv run pytest -v"
 
-[tasks."regenerate:ir"]
-description = "Regenerate the IR Rust code from the meta schema."
-run = [
-    "cd lib/meta && cargo run --bin sidex -- generate rust ../../crates/sidex-ir/src/generated",
-    "cargo +nightly-2026-07-14 fmt",
-]
+[tasks.regenerate]
+description = "Regenerate all checked-in Rust code from its schemas."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
 
-[tasks."regenerate:json-schema"]
-description = "Regenerate the JSON Schema Rust types from the schema."
-run = [
-    "cd crates/sidex-types-openapi/lib/json-schema && cargo run -p sidex-cli --bin sidex -- generate rust ../../../sidex-types-json-schema/src/generated",
-    "cargo +nightly-2026-07-14 fmt",
-]
+root=$PWD
+cargo build -p sidex-cli --bin sidex
 
-[tasks."regenerate:py-attrs"]
-description = "Regenerate the Python plugin attribute Rust types."
-run = [
-    "cd crates/sidex-core/lib/py && cargo run -p sidex-cli --bin sidex -- generate rust ../../../sidex-attrs-py/src/generated",
-    "cargo +nightly-2026-07-14 fmt",
-]
+# Usage: generate BUNDLE_DIR CRATE
+generate() {
+    (cd "$1" && "$root/target/debug/sidex" generate rust "$root/crates/$2/src/generated")
+}
 
-[tasks."regenerate:json-attrs"]
-description = "Regenerate the JSON plugin attribute Rust types."
-run = [
-    "cd crates/sidex-core/lib/json && cargo run -p sidex-cli --bin sidex -- generate rust ../../../sidex-attrs-json/src/generated",
-    "cargo +nightly-2026-07-14 fmt",
-]
+generate lib/meta sidex-ir
+for plugin in api json py rust validate; do
+    generate "crates/sidex-core/lib/$plugin" "sidex-attrs-$plugin"
+done
+generate crates/sidex-types-openapi/lib/json-schema sidex-types-json-schema
 
-[tasks."regenerate:rust-attrs"]
-description = "Regenerate the Rust plugin attribute Rust types."
-run = [
-    "cd crates/sidex-core/lib/rust && cargo run -p sidex-cli --bin sidex -- generate rust ../../../sidex-attrs-rust/src/generated",
-    "cargo +nightly-2026-07-14 fmt",
-]
-
-[tasks."regenerate:api-attrs"]
-description = "Regenerate the API plugin attribute Rust types."
-run = [
-    "cd crates/sidex-core/lib/api && cargo run -p sidex-cli --bin sidex -- generate rust ../../../sidex-attrs-api/src/generated",
-    "cargo +nightly-2026-07-14 fmt",
-]
+cargo +nightly-2026-07-14 fmt --all
+'''
 
 [tasks."reset:ir"]
 description = "Discard local changes to the generated IR Rust code."

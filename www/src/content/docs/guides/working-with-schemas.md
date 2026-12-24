@@ -80,6 +80,6 @@ sidex generate ir generated/ir
 sidex validate-ir generated/ir/ir.json
 ```
 
-IR output contains resolved types, source metadata, and parsed attributes. `validate-ir` deserializes the file and requires its text to match compact reserialization exactly. Pretty-printing changes the text and fails this check. Unordered metadata maps can also change key order during reserialization, so the current command can reject generated IR.
+IR output contains resolved types, source metadata, and parsed attributes. `validate-ir` deserializes the file and requires its text to match compact reserialization exactly. Pretty-printing changes the text and fails this check.
 
 The command is a developer check for generated IR files, not a validator for application JSON.

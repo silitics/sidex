@@ -1,23 +1,21 @@
 //! Meta-attributes for declaring typed attribute schemas.
 //!
 //! A plugin defines its accepted attributes as ordinary Sidex defs annotated
-//! with `#[attrs(plugin = "<id>", target = "<position>")]`. The compiler
+//! with `#[attrs(plugin = "<id>", target = <position>)]`. The compiler
 //! discovers these defs at IR build time, validates the source attributes
 //! against them, and stores the parsed result on the corresponding IR node's
 //! `typed_attrs` field. Plugin codegens then deserialize that value into a
 //! generated, typed Rust struct without re-running attribute parsing.
 
-
-/// Marks a record or variant as the typed schema for a plugin's attributes
+/// Marks a record as the typed schema for a plugin's attributes
 /// at a specific IR position.
 ///
 /// # Example
 ///
 /// ```sidex
-/// #[attrs(plugin = "json", target = "record")]
+/// #[attrs(plugin = "json", target = record)]
 /// record JsonRecordAttrs {
-///     rename_all?: RenameFunction,
-///     deny_unknown_fields?: bool,
+///     rename_all?: string,
 /// }
 /// ```
 ///
@@ -30,7 +28,7 @@
 /// rule per `#[validate(...)]`:
 ///
 /// ```sidex
-/// #[attrs(plugin = "validate", target = "field", repeated)]
+/// #[attrs(plugin = "validate", target = field, repeated)]
 /// record FieldRule {
 ///     expr: Tokens,
 ///     message?: string,
@@ -52,7 +50,7 @@ record Attrs {
 
 /// IR positions that can carry attributes.
 variant AttrTarget {
-    /// Schema-level: `#[plugin(...)]` at the top of a `.sidex` file.
+    /// A schema. The syntax does not support attributes for schemas yet.
     Schema,
     /// Any top-level definition, regardless of kind.
     Def,
@@ -66,15 +64,6 @@ variant AttrTarget {
     /// A case of a variant type.
     VariantCase,
 }
-
-/// Marks a `bool`-typed field that may be set by bare-path presence
-/// (e.g., `#[plugin(deny_unknown_fields)]` ↔ `deny_unknown_fields = true`).
-record AttrFlag {}
-
-/// Marks a `string`-typed field whose source value comes from an
-/// `AttrValue::Path`, not an `AttrValue::String`. Use this when the attribute
-/// looks like `key = some_path` rather than `key = "string"`.
-record AttrPath {}
 
 /// Overrides the field-to-attribute name mapping. By default the field name
 /// is the attribute name; use `#[attr(name = "...")]` to differ.

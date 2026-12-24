@@ -48,7 +48,7 @@ The compiler discovers `attrs` definitions in loaded schemas automatically. Incl
 
 ## Extend a Generator
 
-Rust and TypeScript generators have plugin traits that visit bundles, schemas, and definitions. Their standard type generation stays enabled while additional plugins add constructors, serialization, or validation.
+Rust and TypeScript generators have plugin traits that visit bundles, schemas, and definitions. Their standard type generation stays enabled while additional plugins add constructors, serialization, or validation. `RustGenerator::with_plugin` and `TsGenerator::with_plugin` add your own plugins.
 
 A custom Rust integration can implement the generator or plugin traits and consume the resolved metadata. The stock CLI's backend registry and available generator plugins are compiled in; it does not discover an external executable from a manifest entry.
 
@@ -62,7 +62,7 @@ A custom Rust integration can implement the generator or plugin traits and consu
 | `crates/sidex-gen-*`             | Code generation backends                                 |
 | `crates/sidex-attrs-*`           | Typed attribute access                                   |
 | `crates/sidex`                   | Rust runtime: shapes, formats, and validation            |
-| `crates/sidex-validate-expr`     | Validation expression engine shared by the generators    |
+| `crates/sidex-validate-expr`     | Parser for validation expressions                        |
 | `languages/typescript/packages`  | TypeScript runtime packages                              |
 
 The [source repository](https://github.com/silitics/sidex) contains the implementation and examples. Run the repository's relevant checks with `mise` when changing compiler or generator behavior.

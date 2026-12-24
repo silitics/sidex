@@ -56,7 +56,7 @@ mobile = "MobileApi"
 | Key                 | Default           | Meaning                                                                       |
 | ------------------- | ----------------- | ----------------------------------------------------------------------------- |
 | `derive`            | `[]`              | Native derives on generated types                                             |
-| `plugins`           | `[]`              | Additional plugins: `builder`, `serde`                                        |
+| `plugins`           | `[]`              | Additional plugins: `builder`, `schemars`, `serde`                            |
 | `external`          | `{}`              | Bundle name to Rust module path                                               |
 | `types.table`       | Built-in mappings | Fully qualified Sidex path to Rust type                                       |
 | `opaque_lowering`   | `native`          | Opaque representation strategy                                                |
@@ -149,7 +149,7 @@ JSON lowering is useful for raw-value conformance tests. When no JSON shape is g
 
 ## IR and JSON Schema
 
-The IR backend has no manifest configuration. The current JSON Schema CLI generator uses its built-in configuration and does not consume a manifest `id_prefix` setting. Use `json` attributes to configure supported wire representations.
+The IR backend has no manifest configuration. The JSON Schema backend has none either. Use `json` attributes to configure supported wire representations.
 
 ## Command Overrides
 
