@@ -4,16 +4,15 @@
  * Values of these types are what `JSON.parse` returns for data produced by any
  * Sidex implementation. 64-bit integers beyond `Number.MAX_SAFE_INTEGER` are
  * decimal strings, because JavaScript numbers cannot represent them exactly.
- * Non-finite floats are the strings
- * `"NaN"`, `"+Infinity"`, and `"-Infinity"`, because JSON numbers cannot
- * represent them. The companion objects convert between these representations
- * and JavaScript values.
+ * Non-finite floats are the strings `"NaN"`, `"+Infinity"`, and `"-Infinity"`,
+ * because JSON numbers cannot represent them. The companion objects convert
+ * between these representations and JavaScript values.
  *
  * @module
  */
 
 import type { Nominal } from "./nominal.js"
-import { isDate, isTimestamp } from "./temporal.js"
+import { isDate, parseTimestamp } from "./temporal.js"
 
 /**
  * A string.
@@ -206,11 +205,7 @@ function bigInt<T extends number | string>(
       if (typeof value === "number") {
         return Number.isInteger(value) && inRange(BigInt(value))
       }
-      return (
-        typeof value === "string" &&
-        (min < 0n ? /^[+-]?[0-9]+$/ : /^\+?[0-9]+$/).test(value) &&
-        inRange(BigInt(value))
-      )
+      return typeof value === "string" && isDecimal(value, min, max)
     },
     fromBigInt,
     toBigInt(value: T): bigint {
@@ -226,6 +221,18 @@ function bigInt<T extends number | string>(
       return Number(value)
     },
   }
+}
+
+/**
+ * Checks whether a text is a decimal integer in a range, as in map keys and
+ * 64-bit integers.
+ *
+ * @internal
+ */
+export function isDecimal(text: string, min: bigint, max: bigint): boolean {
+  if (!(min < 0n ? /^[+-]?[0-9]+$/ : /^\+?[0-9]+$/).test(text)) return false
+  const value = BigInt(text)
+  return min <= value && value <= max
 }
 
 // ---- Floats ----------------------------------------------------------------
@@ -256,7 +263,7 @@ export const F64 = float<F64>(Number.isFinite)
 export interface Float<T> {
   /** Checks whether the value is a finite number or an accepted non-finite string. */
   is(value: unknown): value is T
-  /** Converts a number to the type. */
+  /** Converts a number to the type. Numbers out of range become infinite. */
   fromNumber(value: number): T
   /** Converts a value of the type to a number. */
   toNumber(value: T): number
@@ -274,7 +281,7 @@ function float<T>(inRange: (value: number) => boolean): Float<T> {
       )
     },
     fromNumber(value: number): T {
-      if (Number.isFinite(value)) return value as T
+      if (inRange(value)) return value as T
       if (Number.isNaN(value)) return "NaN" as T
       return (value > 0 ? "+Infinity" : "-Infinity") as T
     },
@@ -376,15 +383,22 @@ export type Timestamp = Nominal<string, "::core::builtins::timestamp">
 export const Timestamp = {
   /** Checks a timestamp accepted by the Rust JSON reader. */
   is(value: unknown): value is Timestamp {
-    return isTimestamp(value)
+    return parseTimestamp(value) !== null
   },
   /** Converts a JavaScript date. */
   fromDate(date: globalThis.Date): Timestamp {
     return date.toISOString() as Timestamp
   },
-  /** Converts to a JavaScript date, which has millisecond precision. */
+  /**
+   * Converts to a JavaScript date, which has millisecond precision.
+   *
+   * @throws {TypeError} If the string is not a timestamp.
+   */
   toDate(value: Timestamp): globalThis.Date {
-    return new globalThis.Date(value)
+    const milliseconds = parseTimestamp(value)
+    if (milliseconds === null)
+      throw new TypeError(`${value} is not a timestamp`)
+    return new globalThis.Date(milliseconds)
   },
   /** Returns the current time. */
   now(): Timestamp {
@@ -407,13 +421,21 @@ export const Date = {
 // ---- Compound types --------------------------------------------------------
 
 /**
+ * Maximum number of nested arrays and objects that the Rust runtime reads.
+ */
+export const MAX_DEPTH = 127
+
+/**
  * A JSON value.
  */
 export type Json =
   null | boolean | number | string | Json[] | { [key: string]: Json }
 
 export const Json = {
-  /** Checks JSON values, rejecting cycles and JavaScript-only values. */
+  /**
+   * Checks JSON values, rejecting JavaScript-only values, cycles, and values
+   * nested deeper than {@link MAX_DEPTH}.
+   */
   is(value: unknown): value is Json {
     return isJsonValue(value)
   },
@@ -465,7 +487,7 @@ function isJsonValue(
       Object.getPrototypeOf(value) !== null)
   )
     return false
-  if (ancestors.has(value)) return false
+  if (ancestors.has(value) || ancestors.size >= MAX_DEPTH) return false
   ancestors.add(value)
   const valid = (
     Array.isArray(value) ? Array.from(value) : Object.values(value)

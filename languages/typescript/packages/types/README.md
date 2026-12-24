@@ -19,8 +19,9 @@ const id = Uuid.parse("67E55044-10B1-426F-9247-BB680E5FE0C8")
 ```
 
 Each built-in has an `is` guard that accepts what the Rust reader accepts,
-including calendar validity for `Date` and `Timestamp`. `Timestamp.toDate` converts nanosecond timestamps to JavaScript's millisecond
-precision.
+including calendar validity for `Date` and `Timestamp`. Like that reader, checks
+reject values with more than 127 nested arrays and objects. `Timestamp.toDate`
+truncates timestamps to JavaScript's millisecond precision.
 
 ## Generated Structural Checks
 
