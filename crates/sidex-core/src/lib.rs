@@ -4,6 +4,7 @@ mod attrs;
 mod builtins;
 pub mod bundle;
 mod cycles;
+mod expansion;
 pub mod lints;
 mod lower;
 mod program;

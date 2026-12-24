@@ -17,6 +17,13 @@ pub(crate) fn object(keywords: ObjectKeywords) -> SchemaObject {
         .with_object_keywords(Box::new(keywords))
 }
 
+/// Schema admitting no values.
+pub(crate) fn never() -> SchemaObject {
+    let any = Box::new(Schema::Bool(true));
+    SchemaObject::new()
+        .with_subschema_keywords(Box::new(SubschemaKeywords::new().with_not(Some(any))))
+}
+
 /// Schema admitting only the string `value`.
 pub(crate) fn constant(value: &str) -> SchemaObject {
     SchemaObject::new().with_allowed_value(Some(Any::from(value)))

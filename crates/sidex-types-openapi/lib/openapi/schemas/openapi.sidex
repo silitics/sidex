@@ -12,12 +12,15 @@ wrapper Url: string
 wrapper Email: string
 
 /// Either a value of type `T` or a reference.
+///
+/// Objects with a `$ref` are references. The case comes first because `T` may
+/// admit any object.
 #[json(tagged = implicitly)]
 variant MaybeRef<T> {
-    /// A value of type `T`.
-    Value: T,
     /// A reference.
     Reference: Reference,
+    /// A value of type `T`.
+    Value: T,
 }
 
 /// An [OpenAPI Object](https://spec.openapis.org/oas/v3.1.0#openapi-object) (4.8.1).
@@ -45,7 +48,7 @@ record Info {
     license?: License,
 }
 
-/// A [Contact Object](https://spec.openapis.org/oas/v3.1.0#contact-object)  (4.8.3).
+/// A [Contact Object](https://spec.openapis.org/oas/v3.1.0#contact-object) (4.8.3).
 record Contact {
     name?: string,
     url?: Url,
@@ -152,7 +155,7 @@ record Parameter {
     content?: [string: MediaType],
 }
 
-/// Location of a [Parameter Object](https://spec.openapis.org/oas/v3.1.0#parameter-object) (4.8.12).
+/// Location of a parameter or an API key.
 #[json(rename_all = "lowercase", tagged = externally)]
 variant ParameterLocation {
     Query,
@@ -168,7 +171,6 @@ record RequestBody {
     required?: bool,
 }
 
-
 /// A [Media Type Object](https://spec.openapis.org/oas/v3.1.0#media-type-object) (4.8.14).
 record MediaType {
     schema?: SchemaObject,
@@ -182,7 +184,7 @@ record Encoding {
     content_type?: string,
     headers?: [string: MaybeRef<Header>],
     style?: string,
-    explode?: string,
+    explode?: bool,
     allow_reserved?: bool,
 }
 
@@ -197,12 +199,10 @@ record Response {
     links?: [string: MaybeRef<Link>],
 }
 
-
 /// A [Callback Object](https://spec.openapis.org/oas/v3.1.0#callback-object) (4.8.18).
 wrapper Callback: [string: MaybeRef<PathItem>]
 
-
-/// A [Example Object](https://spec.openapis.org/oas/v3.1.0#example-object) (4.8.19).
+/// An [Example Object](https://spec.openapis.org/oas/v3.1.0#example-object) (4.8.19).
 record Example {
     summary?: string,
     description?: Markdown,
@@ -234,7 +234,6 @@ record Header {
     examples?: [string: MaybeRef<Example>],
     content?: [string: MediaType],
 }
-
 
 /// A [Tag Object](https://spec.openapis.org/oas/v3.1.0#tag-object) (4.8.22).
 record Tag {
@@ -268,12 +267,13 @@ record SecurityScheme {
     ty: string,
     description?: Markdown,
     name?: string,
+    #[json(name = "in")]
+    location?: ParameterLocation,
     scheme?: string,
     bearer_format?: string,
     flows?: Any,
     open_id_connect_url?: Url,
 }
-
 
 /// A [Security Requirement Object](https://spec.openapis.org/oas/v3.1.0#security-requirement-object) (4.8.30).
 wrapper SecurityRequirement: [string: [string]]

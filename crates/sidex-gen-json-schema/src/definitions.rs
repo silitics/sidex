@@ -156,11 +156,16 @@ impl Translator<'_> {
                 let aliased = alias.aliased.substitute(&instance.subst);
                 self.type_schema(&self.unit.resolve_aliases(&aliased))
             }
-            ir::DefKind::WrapperType(wrapper) => self.type_schema(&wrapper.wrapped),
+            ir::DefKind::WrapperType(wrapper) => {
+                self.type_schema(&wrapper.wrapped.substitute(&instance.subst))
+            }
             ir::DefKind::OpaqueType(_) => {
-                Ok(opaque_type_attrs(def)?
+                let attrs = opaque_type_attrs(def)?;
+                let schema = attrs
                     .typ
-                    .map_or_else(SchemaObject::new, |typ| json_type_schema(&typ)))
+                    .as_ref()
+                    .map_or_else(SchemaObject::new, json_type_schema);
+                Ok(schema.with_reference(attrs.schema.map(SchemaRef::new)))
             }
             ir::DefKind::RecordType(record) => {
                 if self.inlined.contains(&instance.def.def) {
@@ -170,7 +175,7 @@ impl Translator<'_> {
                     ))));
                 }
                 self.inlined.push(instance.def.def);
-                let schema = self.record_schema(def, record)?;
+                let schema = self.record_schema(def, record, &instance.subst)?;
                 self.inlined.pop();
                 Ok(schema)
             }
@@ -180,7 +185,7 @@ impl Translator<'_> {
                         .type_schema(&ir::Type::new(ir::TypeKind::Instance(instance.clone())));
                 }
                 self.inlined.push(instance.def.def);
-                let schema = self.variant_schema(def, variant)?;
+                let schema = self.variant_schema(def, variant, &instance.subst)?;
                 self.inlined.pop();
                 Ok(schema)
             }
@@ -208,23 +213,29 @@ impl Translator<'_> {
         }
     }
 
-    /// Generates the schema of a record.
-    fn record_schema(&mut self, def: &ir::Def, record: &ir::RecordTypeDef) -> Result<SchemaObject> {
+    /// Generates the schema of a record with the type arguments `args`.
+    fn record_schema(
+        &mut self,
+        def: &ir::Def,
+        record: &ir::RecordTypeDef,
+        args: &[ir::Type],
+    ) -> Result<SchemaObject> {
         let attrs = record_type_attrs(def)?;
         let mut properties = sidex::types::Map::default();
         let mut required = Vec::new();
         let mut inline = Vec::new();
         for field in &record.fields {
             let field_attrs = field_attrs(field)?;
+            let typ = field.typ.substitute(args);
             if field_attrs.inline {
-                inline.push(self.merged_schema(&field.typ)?.into());
+                inline.push(self.merged_schema(&typ)?.into());
                 continue;
             }
             let name = attrs.field_name(field, &field_attrs);
             if !field.is_optional {
                 required.push(name.clone());
             }
-            properties.insert(name, self.type_schema(&field.typ)?.into());
+            properties.insert(name, self.type_schema(&typ)?.into());
         }
         let mut schema = schemas::object(
             ObjectKeywords::new()
@@ -239,11 +250,12 @@ impl Translator<'_> {
         Ok(schema)
     }
 
-    /// Generates the schema of a variant.
+    /// Generates the schema of a variant with the type arguments `args`.
     fn variant_schema(
         &mut self,
         def: &ir::Def,
         variant: &ir::VariantTypeDef,
+        args: &[ir::Type],
     ) -> Result<SchemaObject> {
         let attrs = variant_type_attrs(def)?;
         let mut names = Vec::new();
@@ -257,14 +269,14 @@ impl Translator<'_> {
                     .typ
                     .as_ref()
                     .expect("the compiler rejects fallback cases without payload");
-                fallback = Some(self.type_schema(typ)?);
+                fallback = Some(self.type_schema(&typ.substitute(args))?);
                 continue;
             }
             let name = attrs.variant_name(case, &case_attrs);
             cases.push(Schema::from(match &case.typ {
                 Some(typ) => {
                     has_payloads = true;
-                    self.payload_case_schema(&attrs, &case_attrs, &name, typ)?
+                    self.payload_case_schema(&attrs, &case_attrs, &name, &typ.substitute(args))?
                 }
                 None => {
                     match attrs.tagged {
@@ -278,6 +290,9 @@ impl Translator<'_> {
                 }
             }));
             names.push(name);
+        }
+        if cases.is_empty() {
+            return Ok(fallback.unwrap_or_else(schemas::never));
         }
         let known = if !has_payloads {
             let values = names.into_iter().map(|name| {

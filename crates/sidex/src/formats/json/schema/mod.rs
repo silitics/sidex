@@ -235,6 +235,10 @@ impl Builder {
             Tagging::Implicit => "anyOf",
             _ => "oneOf",
         };
+        if alternatives.is_empty() {
+            // Without cases, no value is valid.
+            return fallback.unwrap_or_else(|| object([("not", object([]))]));
+        }
         let known = object([(combinator, alternatives.into())]);
         match fallback {
             // Values of other cases may also match the fallback's payload.

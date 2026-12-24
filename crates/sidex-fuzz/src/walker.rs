@@ -284,7 +284,11 @@ impl Walker<'_> {
         let mut fallback = None;
         for case in &variant.variants {
             let height = match &case.typ {
-                Some(typ) => self.heights.of(&typ.substitute(args))?.map(|height| height + 1),
+                Some(typ) => {
+                    self.heights
+                        .of(&typ.substitute(args))?
+                        .map(|height| height + 1)
+                }
                 None => Some(0),
             };
             let Some(height) = height else {

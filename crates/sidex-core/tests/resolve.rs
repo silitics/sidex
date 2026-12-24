@@ -128,6 +128,33 @@ fn cyclic_definitions() {
     assert_eq!(sidex_testing::messages(&report), [""; 0]);
 }
 
+/// Generic types must have finitely many instances.
+#[test]
+fn growing_instances() {
+    let message = "Generic type `A` mentions ever larger instances of itself.";
+    for text in [
+        "record A<T> { next?: A<[T]> }",
+        "record A<T> { next?: B<[T]> } record B<T> { next?: A<T> }",
+        "record A<T, U> { next?: A<U, [T]> }",
+        "record A<T> { next: [A<Box<T>>] } record Box<T> { value: T }",
+    ] {
+        assert_error(text, message);
+    }
+    for text in [
+        "record A<T> { next?: A<T>, items: [T] }",
+        "record A<T> { next?: A<[string]>, value: T }",
+        "record A<T, U> { next?: A<U, T> }",
+        "record A<T> { next?: B<[T]> } record B<T> { value: T }",
+    ] {
+        let (_, report) = sidex_testing::compile_text(text);
+        assert_eq!(
+            sidex_testing::messages(&report),
+            Vec::<&str>::new(),
+            "{text}"
+        );
+    }
+}
+
 /// The manifest must declare the groups that definitions belong to.
 #[test]
 fn undeclared_groups() {

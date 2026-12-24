@@ -1,20 +1,14 @@
-//! Sidex-generated Rust types for the [OpenAPI](https://spec.openapis.org)
-//! specification.
+//! Types of the [OpenAPI](https://spec.openapis.org/oas/v3.1.0) specification,
+//! generated with Sidex.
 //!
-//! The generated code is produced at build time from the bundle at
-//! `lib/openapi/` (alongside its `json_schema` dep at `lib/json-schema/`)
-//! via `sidex-build-rs`; nothing is checked in, so the encoding of the
-//! generated types tracks the current `sidex-gen-rs` codegen automatically.
-//! Both bundles are kept inside this crate so a downstream consumer
-//! vendoring only the published `sidex-types-openapi` package still has
-//! everything the build script needs.
+//! [`OpenApi`] is the root of a document. The module [`schema`] contains the
+//! types of JSON Schema that it builds on.
 
-use sidex::types::Map;
-pub use sidex_types_json_schema as schema;
-
-sidex::include_bundle!(openapi as generated);
+mod generated;
 
 pub use generated::openapi::*;
+use sidex::types::Map;
+pub use sidex_types_json_schema as schema;
 
 impl Markdown {
     pub fn new(string: String) -> Self {
@@ -31,5 +25,24 @@ impl Responses {
 impl Paths {
     pub fn new(map: impl Into<Map<String, PathItem>>) -> Self {
         Self(map.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sidex::formats::json;
+
+    use super::Components;
+    use super::MaybeRef;
+
+    /// References are distinguished from values with only optional fields.
+    #[test]
+    fn references() {
+        let source = r##"{"headers":{"Limit":{"$ref":"#/components/headers/Limit"},"Page":{"required":true}}}"##;
+        let components: Components = json::from_str(source).unwrap();
+        let headers = components.headers.as_ref().unwrap();
+        assert!(matches!(headers["Limit"], MaybeRef::Reference(_)));
+        assert!(matches!(headers["Page"], MaybeRef::Value(_)));
+        assert_eq!(json::to_string(&components).unwrap(), source);
     }
 }

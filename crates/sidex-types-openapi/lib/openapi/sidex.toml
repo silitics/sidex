@@ -5,7 +5,7 @@ description = "Sidex schema for OpenAPI."
 authors = ["Silitics GmbH <info@silitics.com>"]
 
 [dependencies]
-json_schema = { path = "../json-schema" }
+json_schema = { path = "../../../sidex-types-json-schema/lib/json-schema" }
 
 [backend.rust]
 derive = ["Clone", "Debug"]
@@ -15,5 +15,5 @@ plugins = ["builder", "serde"]
 "json_schema" = "crate"
 
 [backend.rust.types.table]
-"::core::builtins::string" = "::std::string::String"
-"::core::builtins::Sequence" = "::std::vec::Vec"
+"::core::builtins::string" = "String"
+"::core::builtins::Sequence" = "Vec"

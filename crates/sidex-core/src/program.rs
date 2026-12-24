@@ -15,6 +15,7 @@ use crate::bundle;
 use crate::bundle::LoadError;
 use crate::bundle::Manifest;
 use crate::cycles;
+use crate::expansion;
 use crate::lower;
 
 /// A set of parsed bundles, which includes all their dependencies.
@@ -148,6 +149,7 @@ impl Program {
     pub fn compile(&self, root: ir::BundleIdx) -> ir::Ir {
         let (mut ir, scopes) = lower::lower(self, root);
         cycles::break_cycles(&mut ir, &lower::placeholder(self));
+        expansion::check_expansion(&ir);
         attrs::parse_attrs(&mut ir, &scopes);
         sidex_attrs_json::check(&ir);
         sidex_attrs_api::assign_groups(&mut ir);

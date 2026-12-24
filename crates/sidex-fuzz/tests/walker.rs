@@ -171,7 +171,9 @@ fn recursive_types() {
 #[test]
 fn wrapped_map_keys() {
     let values = samples("KeyedByUserId", 50);
-    let maps = values.iter().map(|value| value["items"].as_object().unwrap());
+    let maps = values
+        .iter()
+        .map(|value| value["items"].as_object().unwrap());
     let keys: Vec<_> = maps.flat_map(|map| map.keys()).collect();
     assert!(!keys.is_empty());
     assert!(keys.iter().all(|key| key.parse::<u32>().is_ok()));

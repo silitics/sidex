@@ -58,14 +58,11 @@ generate lib/meta sidex-ir
 for plugin in api json py rust validate; do
     generate "crates/sidex-core/lib/$plugin" "sidex-attrs-$plugin"
 done
-generate crates/sidex-types-openapi/lib/json-schema sidex-types-json-schema
+generate crates/sidex-types-json-schema/lib/json-schema sidex-types-json-schema
+generate crates/sidex-types-openapi/lib/openapi sidex-types-openapi
 
 cargo +nightly-2026-07-14 fmt --all
 '''
-
-[tasks."reset:ir"]
-description = "Discard local changes to the generated IR Rust code."
-run = "git checkout crates/sidex-ir/src/generated/mod.rs"
 
 [tasks."install:dev"]
 description = "Install the Sidex CLI from source into the user's Cargo bin directory."
