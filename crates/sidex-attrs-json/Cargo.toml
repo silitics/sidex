@@ -10,7 +10,6 @@ homepage.workspace = true
 
 [dependencies]
 sidex-diagnostics.workspace = true
-sidex-gen.workspace = true
 sidex-ir.workspace = true
 sidex.workspace = true
 

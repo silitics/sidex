@@ -98,6 +98,14 @@ pub enum LoadError {
         /// The reason.
         source: toml::de::Error,
     },
+    /// The name of a bundle or schema is not an identifier, so nothing can import it.
+    #[error("the name `{name}` of `{}` is not an identifier", path.display())]
+    InvalidName {
+        /// The name.
+        name: String,
+        /// The bundle or schema.
+        path: PathBuf,
+    },
     /// Two bundles have the same name.
     #[error(
         "the bundles `{}` and `{}` have the same name `{name}`",
@@ -149,6 +157,17 @@ pub fn schema_paths(bundle_path: &Path) -> Result<Vec<PathBuf>, LoadError> {
         Ok(paths)
     });
     paths.map_err(|source| LoadError::Read { path: dir, source })
+}
+
+/// Checks the name of the bundle or schema at `path`.
+pub(crate) fn check_name(name: &str, path: &Path) -> Result<(), LoadError> {
+    if sidex_syntax::is_identifier(name) {
+        return Ok(());
+    }
+    Err(LoadError::InvalidName {
+        name: name.to_owned(),
+        path: path.to_owned(),
+    })
 }
 
 pub(crate) fn canonicalize(path: &Path) -> Result<PathBuf, LoadError> {

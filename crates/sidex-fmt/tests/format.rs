@@ -241,6 +241,51 @@ fn syntax_error() {
     assert_eq!(error.report().diagnostics().count(), 1);
 }
 
+/// Comments between any two tokens are kept and do not affect the rest of the schema.
+#[test]
+fn comments_everywhere() {
+    let text = r#"//! Documentation.
+#![demo]
+import a::{ B, c::* }
+import ::d
+/// Documentation.
+#[demo(a = 1, b(c, "d"), { x <= 1 }, [ 1, 2 ])]
+record Foo< A, B > {
+    /// Documentation.
+    a?: Map< A, [ B ] >,
+    #[demo] b: [ ::c::D : u8 ],
+}
+#[demo] variant Bar { A: string, B, }
+wrapper Baz: [ string: Foo< u8, [ u8 ] > ]
+alias A< T > : ::b::C< T >
+opaque D
+"#;
+    // Comments move tokens to other lines, and the last item of a list on multiple lines
+    // is followed by a comma.
+    let tokens = |text: &str| text.replace(|c: char| c.is_whitespace() || c == ',', "");
+    let expected = tokens(&format(text));
+    let mut line_start = 0;
+    for (idx, c) in text.char_indices() {
+        if c == '\n' {
+            line_start = idx + 1;
+        }
+        let is_doc = text[line_start..].trim_start().starts_with("//");
+        if !c.is_whitespace() || (is_doc && c != '\n') {
+            continue;
+        }
+        let (before, after) = text.split_at(idx + 1);
+        for comment in ["/*@*/", "//@\n"] {
+            let formatted = format(&format!("{before}{comment}{after}"));
+            assert_eq!(
+                formatted.matches(comment.trim_end()).count(),
+                1,
+                "{formatted}"
+            );
+            assert_eq!(tokens(&formatted.replacen(comment, "", 1)), expected);
+        }
+    }
+}
+
 /// Formatting the standard library changes neither its meaning nor its comments.
 #[test]
 fn standard_library() {

@@ -17,6 +17,7 @@ mod arena;
 mod attrs;
 mod builtin;
 mod generated;
+pub mod rename;
 mod types;
 
 use std::ops::Deref;

@@ -248,7 +248,7 @@ impl Lexer<'_> {
 }
 
 /// Whether `c` can occur in identifiers, which do not start with ASCII digits.
-fn is_identifier_char(c: char) -> bool {
+pub(crate) fn is_identifier_char(c: char) -> bool {
     c == '_' || c.is_alphanumeric()
 }
 

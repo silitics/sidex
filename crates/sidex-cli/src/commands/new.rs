@@ -18,6 +18,11 @@ pub(crate) struct NewArgs {
 }
 
 pub(crate) fn run(args: &NewArgs) -> Result<ExitCode> {
+    eyre::ensure!(
+        sidex_syntax::is_identifier(&args.name),
+        "the name `{}` is not an identifier",
+        args.name
+    );
     let dir = PathBuf::from(&args.name);
     let manifest_path = dir.join(MANIFEST_NAME);
     eyre::ensure!(

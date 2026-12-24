@@ -16,8 +16,8 @@ pub mod types;
 
 use sidex_diagnostics::Diagnostic;
 use sidex_diagnostics::Result;
-use sidex_gen::rename::RenameFunction;
 use sidex_ir as ir;
+use sidex_ir::rename::RenameFunction;
 
 pub use crate::check::check;
 pub use crate::generated::attrs as raw;

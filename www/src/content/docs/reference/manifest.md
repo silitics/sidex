@@ -14,7 +14,7 @@ name = "models"
 version = "0.1.0"
 ```
 
-`name` identifies the bundle in imports and fully qualified type paths. `version` is metadata used by lifecycle checks when it is a semantic version.
+`name` identifies the bundle in imports and fully qualified type paths. The names of bundles and the file names of schemas must be identifiers, such as `my_models`. `version` is metadata used by lifecycle checks when it is a semantic version.
 
 ## Dependencies
 

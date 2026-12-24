@@ -100,26 +100,107 @@ fn rejects_duplicate_json_field_names() {
 
 /// Aliases must be unique across all keys in a flattened object.
 #[test]
-fn rejects_invalid_json_aliases() {
-    for source in [
-        r#"record R { #[json(alias("threadId"))] thread_id: string }"#,
-        r#"record R { #[json(name = "id", alias("id"))] thread_id: string }"#,
-        r#"record R { #[json(alias("old", "old"))] id: string }"#,
-        r#"record R { #[json(alias("old"))] id: string, old: string }"#,
-        r#"record R { old: string, #[json(alias("old"))] id: string }"#,
-        r#"record R { #[json(alias("old"))] id: string, #[json(alias("old"))] other: string }"#,
-        r#"record P { #[json(alias("old"))] id: string } record R { old: string, #[json(inline)] p: P }"#,
-        r#"record P { old: string } record R { #[json(alias("old"))] id: string, #[json(inline)] p: P }"#,
-        r#"record P<T> { #[json(alias("old"))] id: T } wrapper W<T>: P<T> record R { #[json(inline)] a: W<string>, #[json(inline)] b: W<string> }"#,
-        r#"record P { id: string } record R { #[json(inline, alias("old"))] p: P }"#,
-        r#"record P { #[json(alias("tag"))] id: string } variant V { Case: P }"#,
-        r#"#[json(rename_all = "snake_case")] record R { #[json(alias("thread_id"))] thread_id: string }"#,
-        r#"record R { #[json(alias("old"))] #[json(alias("old"))] id: string }"#,
-        r#"record R { #[json(alias = "old")] id: string }"#,
-        r#"record R { #[json(alias(123))] id: string }"#,
-        r#"record R { #[json(alias(old))] id: string }"#,
+fn rejects_duplicate_json_aliases() {
+    for (source, alias) in [
+        (
+            r#"record R { #[json(alias("threadId"))] thread_id: string }"#,
+            "threadId",
+        ),
+        (
+            r#"record R { #[json(name = "id", alias("id"))] thread_id: string }"#,
+            "id",
+        ),
+        (
+            r#"record R { #[json(alias("old", "old"))] id: string }"#,
+            "old",
+        ),
+        (
+            r#"record R { #[json(alias("old"))] #[json(alias("old"))] id: string }"#,
+            "old",
+        ),
+        (
+            r#"#[json(rename_all = "snake_case")] record R { #[json(alias("thread_id"))] thread_id: string }"#,
+            "thread_id",
+        ),
     ] {
-        assert!(!errors(source).is_empty(), "{source}");
+        assert_eq!(
+            errors(source),
+            [format!(
+                "JSON field alias `{alias}` repeats the field's name or another alias."
+            )],
+            "{source}"
+        );
+    }
+
+    for (source, field, other) in [
+        (
+            r#"record R { #[json(alias("old"))] id: string, old: string }"#,
+            "R.old",
+            "R.id",
+        ),
+        (
+            r#"record R { old: string, #[json(alias("old"))] id: string }"#,
+            "R.id",
+            "R.old",
+        ),
+        (
+            r#"record R { #[json(alias("old"))] id: string, #[json(alias("old"))] other: string }"#,
+            "R.other",
+            "R.id",
+        ),
+        (
+            r#"record P { #[json(alias("old"))] id: string } record R { old: string, #[json(inline)] p: P }"#,
+            "R.p.id",
+            "R.old",
+        ),
+        (
+            r#"record P { old: string } record R { #[json(alias("old"))] id: string, #[json(inline)] p: P }"#,
+            "R.p.old",
+            "R.id",
+        ),
+        (
+            r#"record P<T> { #[json(alias("old"))] id: T } record R { #[json(inline)] p: P<string>, old: string }"#,
+            "R.old",
+            "R.p.id",
+        ),
+        (
+            r#"record P { #[json(alias("old"))] id: string } #[json(tag = "old")] variant V { Case: P }"#,
+            "V::Case.id",
+            "V::Case tag",
+        ),
+    ] {
+        assert_eq!(
+            errors(source),
+            [format!(
+                "JSON field name `old` occurs more than once: `{field}` conflicts with `{other}`."
+            )],
+            "{source}"
+        );
+    }
+}
+
+/// Aliases are string literals of fields with a key.
+#[test]
+fn rejects_malformed_json_aliases() {
+    for (source, error) in [
+        (
+            r#"record P { id: string } record R { #[json(inline, alias("old"))] p: P }"#,
+            "`#[json(alias(...))]` cannot be used on an inline field.",
+        ),
+        (
+            r#"record R { #[json(alias = "old")] id: string }"#,
+            "Expected items between parentheses, `name(…)`.",
+        ),
+        (
+            "record R { #[json(alias(123))] id: string }",
+            "Expected a string literal.",
+        ),
+        (
+            "record R { #[json(alias(old))] id: string }",
+            "Expected a string literal.",
+        ),
+    ] {
+        assert_eq!(errors(source), [error], "{source}");
     }
 }
 

@@ -224,7 +224,8 @@ fn errors_have_a_location() {
         panic!("expected one diagnostic, got {diagnostics:?}");
     };
     let span = diagnostic.span().unwrap();
-    assert_eq!(&text[span.start..span.end], "rename_all(a)");
+    let chars = text.chars().skip(span.start).take(span.end - span.start);
+    assert_eq!(chars.collect::<String>(), "rename_all(a)");
 }
 
 /// Attribute schemas need a plugin and a known target.

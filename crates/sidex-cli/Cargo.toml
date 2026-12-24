@@ -24,6 +24,7 @@ sidex-gen-rs-embedded.workspace = true
 sidex-gen-ts.workspace = true
 sidex-gen-json-schema.workspace = true
 sidex-gen-py.workspace = true
+sidex-syntax.workspace = true
 sidex-diagnostics.workspace = true
 sidex-attrs-api.workspace = true
 sidex-attrs-validate.workspace = true

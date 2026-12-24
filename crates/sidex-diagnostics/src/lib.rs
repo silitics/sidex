@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![warn(clippy::pedantic)]
 #![doc = include_str!("../README.md")]
 //!
 //! ## Diagnostics

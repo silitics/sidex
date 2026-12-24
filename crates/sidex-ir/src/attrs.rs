@@ -29,10 +29,10 @@ pub fn decode_typed_attrs<T: sidex::Decode>(
         .map_err(|error| TypedAttrsError { plugin, error })
 }
 
-/// The typed attributes of a plugin do not match the plugin's schema.
+/// The typed attributes of a plugin cannot be decoded.
 ///
-/// This does not occur for an IR built by the compiler, which validates the
-/// attributes against the schema.
+/// This does not occur for an IR built by the same version of the compiler, which
+/// builds the attributes according to the plugin's schema.
 #[derive(Debug)]
 pub struct TypedAttrsError {
     plugin: &'static str,

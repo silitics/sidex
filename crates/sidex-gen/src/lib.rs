@@ -9,14 +9,13 @@
 //! representation [`ir`], [`diagnostics`] for reporting errors, and [`rename`]
 //! for converting names between the conventions of languages.
 
-pub mod rename;
-
 use std::path::Path;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 pub use sidex_diagnostics as diagnostics;
 pub use sidex_ir as ir;
+pub use sidex_ir::rename;
 
 use crate::diagnostics::Diagnostic;
 

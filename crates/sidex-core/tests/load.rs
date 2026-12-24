@@ -67,6 +67,21 @@ fn conflicting_names() {
     sidex_testing::compile_dir("lib/core");
 }
 
+/// Names that schemas cannot import are errors.
+#[test]
+fn invalid_names() {
+    for name in ["", "my-models", "a/b", "2d", "true"] {
+        let error = load(bundle(name, &[]).path());
+        assert!(matches!(error, LoadError::InvalidName { .. }), "{name}");
+    }
+    let dir = bundle("demo", &[]);
+    fs::write(dir.path().join("schemas/main copy.sidex"), "").unwrap();
+    assert!(matches!(
+        load(dir.path()),
+        LoadError::InvalidName { name, .. } if name == "main copy"
+    ));
+}
+
 /// Errors distinguish missing files from invalid manifests.
 #[test]
 fn unusable_bundles() {
@@ -76,8 +91,8 @@ fn unusable_bundles() {
     assert!(matches!(load(dir.path()), LoadError::Manifest { .. }));
 }
 
-/// The intermediate representation does not depend on the order of files in a directory
-/// or on hash seeds.
+/// The intermediate representation does not depend on the seeds of hash maps, which
+/// differ between the maps of a process.
 #[test]
 fn compilation_is_deterministic() {
     let compile = || {

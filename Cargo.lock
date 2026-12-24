@@ -1181,7 +1181,6 @@ version = "0.6.2"
 dependencies = [
  "sidex",
  "sidex-diagnostics",
- "sidex-gen",
  "sidex-ir",
  "sidex-testing",
 ]
@@ -1252,6 +1251,7 @@ dependencies = [
  "sidex-gen-rs",
  "sidex-gen-rs-embedded",
  "sidex-gen-ts",
+ "sidex-syntax",
  "toml",
 ]
 
@@ -1347,7 +1347,6 @@ dependencies = [
  "serde_json",
  "sidex-diagnostics",
  "sidex-ir",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -1441,6 +1440,7 @@ name = "sidex-ir"
 version = "0.6.2"
 dependencies = [
  "sidex",
+ "thiserror 1.0.69",
 ]
 
 [[package]]

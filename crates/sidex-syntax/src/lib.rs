@@ -17,6 +17,14 @@ use sidex_ir as ir;
 pub use crate::trivia::Trivia;
 pub use crate::trivia::TriviaKind;
 
+/// Whether `text` is an identifier, which names definitions, schemas, and bundles.
+pub fn is_identifier(text: &str) -> bool {
+    !matches!(text, "true" | "false")
+        && !text.starts_with(|c: char| c.is_ascii_digit())
+        && !text.is_empty()
+        && text.chars().all(lexer::is_identifier_char)
+}
+
 /// Result of parsing a schema.
 #[derive(Clone, Debug)]
 #[non_exhaustive]

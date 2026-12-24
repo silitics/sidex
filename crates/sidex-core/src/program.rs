@@ -202,11 +202,14 @@ impl Program {
         }
 
         let manifest = Manifest::load(&path)?;
+        bundle::check_name(&manifest.metadata.name, &path)?;
         let mut sources = Vec::new();
         for path in bundle::schema_paths(&path)? {
             let name = path.file_stem().expect("schemas should have a file name");
+            let name = name.to_string_lossy().into_owned();
+            bundle::check_name(&name, &path)?;
             sources.push(SchemaSource {
-                name: name.to_string_lossy().into_owned(),
+                name,
                 text: bundle::read_to_string(&path)?,
                 path: Some(path),
             });

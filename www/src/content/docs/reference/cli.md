@@ -14,7 +14,7 @@ Commands that load a bundle locate `sidex.toml` in the working directory or a pa
 sidex new NAME
 ```
 
-Creates `NAME/sidex.toml` with bundle version `0.1.0` and a `NAME/schemas` directory. Fails if `NAME/sidex.toml` exists.
+Creates `NAME/sidex.toml` with bundle version `0.1.0` and a `NAME/schemas` directory. Fails if `NAME` is not an identifier or if `NAME/sidex.toml` exists.
 
 ## check
 
