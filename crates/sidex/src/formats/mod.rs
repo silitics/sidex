@@ -14,9 +14,9 @@
 //!
 //! [`JsonValue`]: crate::types::JsonValue
 
-#[cfg(any(feature = "json", feature = "toml"))]
-pub(crate) mod bridge;
 pub mod json;
+#[cfg(any(feature = "json", feature = "toml"))]
+pub(crate) mod serialize;
 #[cfg(feature = "toml")]
 pub mod toml;
 mod view;

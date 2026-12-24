@@ -9,17 +9,17 @@ use base64::engine::GeneralPurpose;
 use base64::engine::GeneralPurposeConfig;
 
 /// Standard Base64 with padding, accepting input with or without padding.
-pub(super) const BASE64: GeneralPurpose = GeneralPurpose::new(
+pub(crate) const BASE64: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
 
 /// Representation of `NaN`.
-pub(super) const NAN: &str = "NaN";
+pub(crate) const NAN: &str = "NaN";
 /// Representation of positive infinity, as Sidex 0.2 wrote it.
-pub(super) const INFINITY: &str = "+Infinity";
+pub(crate) const INFINITY: &str = "+Infinity";
 /// Representation of negative infinity.
-pub(super) const NEG_INFINITY: &str = "-Infinity";
+pub(crate) const NEG_INFINITY: &str = "-Infinity";
 
 /// Returns the representation of a non-finite float.
 pub(crate) fn non_finite(value: f64) -> &'static str {
@@ -33,7 +33,7 @@ pub(crate) fn non_finite(value: f64) -> &'static str {
 }
 
 /// Parses the representation of a non-finite float.
-pub(super) fn parse_non_finite(text: &str) -> Option<f64> {
+pub(crate) fn parse_non_finite(text: &str) -> Option<f64> {
     match text {
         NAN => Some(f64::NAN),
         INFINITY | "Infinity" => Some(f64::INFINITY),
@@ -45,7 +45,7 @@ pub(super) fn parse_non_finite(text: &str) -> Option<f64> {
 /// Formats `value` and passes the text to `f`.
 ///
 /// Short texts, such as numbers and timestamps, are formatted on the stack.
-pub(super) fn with_display<R>(value: impl fmt::Display, f: impl FnOnce(&str) -> R) -> R {
+pub(crate) fn with_display<R>(value: impl fmt::Display, f: impl FnOnce(&str) -> R) -> R {
     let mut buffer = StackBuffer::default();
     match write!(buffer, "{value}") {
         Ok(()) => f(buffer.as_str()),

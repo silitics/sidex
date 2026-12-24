@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use common::record;
 use sidex::validation::CmpOp;
 use sidex::validation::Expr;
@@ -68,6 +70,10 @@ record!(Cluster {
     nodes: Vec<Settings>;
 });
 
+record!(Regions {
+    by_index: BTreeMap<u64, Settings> => .json_name("byIndex");
+});
+
 record!(Window => .with_rules(&[ORDERED]) {
     start: u32;
     end: u32 => .optional();
@@ -125,30 +131,34 @@ fn field_rules() {
             (
                 "name".to_owned(),
                 "max_size",
-                "JsonValue exceeds the maximum size.".to_owned()
+                "Value exceeds the maximum size.".to_owned()
             ),
             (
                 "name".to_owned(),
                 "regex",
-                "JsonValue does not match the required pattern.".to_owned()
+                "Value does not match the required pattern.".to_owned()
             ),
             (
                 "retries".to_owned(),
                 "max",
-                "JsonValue is above the maximum.".to_owned()
+                "Value is above the maximum.".to_owned()
             ),
         ]
     );
     assert_eq!(violations(&settings(30, None, Some(0)))[0].1, "min");
 }
 
-/// Paths lead through sequences to nested records.
+/// Paths lead through sequences and maps to nested records.
 #[test]
 fn nested_paths() {
     let cluster = Cluster {
         nodes: Some(vec![settings(30, None, None), settings(0, None, None)]),
     };
     assert_eq!(violations(&cluster)[0].0, "nodes[1].timeoutMs");
+    let regions = Regions {
+        by_index: Some(BTreeMap::from([(7, settings(0, None, None))])),
+    };
+    assert_eq!(violations(&regions)[0].0, "byIndex.7.timeoutMs");
 }
 
 /// Record rules compare fields and hold if a field is absent.
@@ -164,11 +174,7 @@ fn record_rules() {
     assert!(validate(&window(5, None)).is_ok());
     assert_eq!(
         violations(&window(5, Some(3))),
-        [(
-            String::new(),
-            "invalid",
-            "JsonValue is not valid.".to_owned()
-        )]
+        [(String::new(), "invalid", "Value is not valid.".to_owned())]
     );
 }
 

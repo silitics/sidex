@@ -1,7 +1,7 @@
 //! JSON Schemas of the JSON representation.
 
-use std::collections::HashSet;
-
+#[cfg(feature = "schemars-1")]
+pub use self::schemars::schemars_schema;
 use super::Tagging;
 use super::Type;
 use crate::Shape;
@@ -9,9 +9,18 @@ use crate::shape::RecordShape;
 use crate::shape::Scalar;
 use crate::shape::ShapeKind;
 use crate::shape::VariantShape;
+use crate::shape::stability::Stability;
 use crate::types::JsonValue;
 use crate::types::Map;
 use crate::types::Str;
+
+#[cfg(feature = "schemars-1")]
+mod schemars;
+
+/// Pattern of signed integers represented as strings.
+const SIGNED_PATTERN: &str = "^-?[0-9]+$";
+/// Pattern of unsigned integers represented as strings.
+const UNSIGNED_PATTERN: &str = "^[0-9]+$";
 
 /// Returns a JSON Schema describing the JSON representation of values of the
 /// shape.
@@ -27,16 +36,10 @@ use crate::types::Str;
 /// assert_eq!(schema.get("type"), Some(&"array".into()));
 /// ```
 pub fn schema(shape: &'static Shape) -> JsonValue {
-    let mut builder = Builder {
-        defs: Map::new(),
-        visiting: HashSet::from([shape.to_string()]),
-        pending: Vec::new(),
-    };
+    let mut builder = Builder::default();
     let mut schema = builder.describe(shape);
-    builder.visiting.clear();
-    // Define recursively referenced shapes, whose construction was underway.
-    while let Some(pending) = builder.pending.pop() {
-        builder.schema(pending);
+    while let Some(shape) = builder.pending.pop() {
+        builder.define(shape);
     }
     if !builder.defs.is_empty()
         && let JsonValue::Map(entries) = &mut schema
@@ -51,9 +54,9 @@ pub fn schema(shape: &'static Shape) -> JsonValue {
 /// Returns `None` for other key types. Wrappers use their inner type.
 pub fn map_key_schema(shape: &'static Shape) -> Option<JsonValue> {
     let pattern = match shape.kind {
-        ShapeKind::Scalar(Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64) => "^-?[0-9]+$",
+        ShapeKind::Scalar(Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64) => SIGNED_PATTERN,
         ShapeKind::Scalar(Scalar::U8 | Scalar::U16 | Scalar::U32 | Scalar::U64 | Scalar::Idx) => {
-            "^[0-9]+$"
+            UNSIGNED_PATTERN
         }
         ShapeKind::Wrapper(inner) => return map_key_schema(inner()),
         _ => return None,
@@ -61,67 +64,13 @@ pub fn map_key_schema(shape: &'static Shape) -> Option<JsonValue> {
     Some(object([("pattern", pattern.into())]))
 }
 
-/// Returns a [`schemars`](https://docs.rs/schemars) schema describing the JSON
-/// representation of values of the shape.
-///
-/// Definitions are added to the generator, so that generated Rust types can
-/// implement `schemars::JsonSchema` with this function.
-#[cfg(feature = "schemars-1")]
-pub fn schemars_schema(
-    shape: &'static Shape,
-    generator: &mut schemars::SchemaGenerator,
-) -> schemars::Schema {
-    let mut schema = serde_json::Value::from(self::schema(shape));
-    let path = generator
-        .settings()
-        .definitions_path
-        .trim_start_matches('#')
-        .trim_end_matches('/')
-        .to_owned();
-    rewrite_refs(&mut schema, &format!("#{path}/"));
-    if let Some(serde_json::Value::Object(defs)) = schema
-        .as_object_mut()
-        .and_then(|schema| schema.remove("$defs"))
-    {
-        let definitions = generator.definitions_mut();
-        for (name, definition) in defs {
-            definitions.entry(name).or_insert(definition);
-        }
-    }
-    schemars::Schema::try_from(schema).expect("schemas of shapes are objects")
-}
-
-/// Rewrites references to definitions to use the given prefix.
-#[cfg(feature = "schemars-1")]
-fn rewrite_refs(value: &mut serde_json::Value, prefix: &str) {
-    match value {
-        serde_json::Value::Object(entries) => {
-            for (key, value) in entries.iter_mut() {
-                if key == "$ref"
-                    && let serde_json::Value::String(reference) = value
-                    && let Some(name) = reference.strip_prefix("#/$defs/")
-                {
-                    *reference = format!("{prefix}{name}");
-                } else {
-                    rewrite_refs(value, prefix);
-                }
-            }
-        }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                rewrite_refs(item, prefix);
-            }
-        }
-        _ => {}
-    }
-}
-
 /// Builds a schema and its definitions.
+#[derive(Default)]
 struct Builder {
     defs: Map<Str, JsonValue>,
-    /// Names of the definitions under construction.
-    visiting: HashSet<String>,
-    /// Shapes referenced while under construction.
+    /// Names of the shapes being described, from the outermost to the innermost.
+    active: Vec<String>,
+    /// Shapes that need a definition because they refer to themselves.
     pending: Vec<&'static Shape>,
 }
 
@@ -129,25 +78,29 @@ impl Builder {
     /// Returns a schema for values of the shape, referencing definitions of
     /// records and variants.
     fn schema(&mut self, shape: &'static Shape) -> JsonValue {
-        if !matches!(shape.kind, ShapeKind::Record(_) | ShapeKind::Variant(_)) {
-            return self.describe(shape);
-        }
         let name = shape.to_string();
-        if !self.defs.contains_key(name.as_str()) && !self.visiting.contains(&name) {
-            self.visiting.insert(name.clone());
-            let definition = self.describe(shape);
-            self.visiting.remove(&name);
-            self.defs.insert(name.as_str().into(), definition);
-        } else if self.visiting.contains(&name) && !self.defs.contains_key(name.as_str()) {
-            // A recursive reference, possibly to the root, which needs a
-            // definition, too.
+        if self.active.contains(&name) {
             self.pending.push(shape);
+        } else if matches!(shape.kind, ShapeKind::Record(_) | ShapeKind::Variant(_)) {
+            self.define(shape);
+        } else {
+            return self.describe(shape);
         }
         object([("$ref", format!("#/$defs/{}", escape(&name)).into())])
     }
 
+    /// Adds a definition of the shape, unless there is one.
+    fn define(&mut self, shape: &'static Shape) {
+        let name = shape.to_string();
+        if !self.defs.contains_key(name.as_str()) {
+            let definition = self.describe(shape);
+            self.defs.insert(name.into(), definition);
+        }
+    }
+
     /// Returns a schema describing the shape in place.
     fn describe(&mut self, shape: &'static Shape) -> JsonValue {
+        self.active.push(shape.to_string());
         let mut schema = match &shape.kind {
             ShapeKind::Scalar(scalar) => scalar_schema(*scalar),
             ShapeKind::Sequence(item) => {
@@ -181,14 +134,8 @@ impl Builder {
             }
             ShapeKind::Json => object([]),
         };
-        if let JsonValue::Map(entries) = &mut schema {
-            if let Some(docs) = shape.docs {
-                entries.insert("description".into(), docs.trim().into());
-            }
-            if shape.stability.deprecated.is_some() {
-                entries.insert("deprecated".into(), true.into());
-            }
-        }
+        self.active.pop();
+        annotate(&mut schema, shape.docs, &shape.stability);
         schema
     }
 
@@ -216,20 +163,13 @@ impl Builder {
         for field in record.fields {
             let shape = (field.shape)();
             if field.json.inline
-                && let Some(inner) = shape.as_record()
+                && let Some(inner) = shape.unwrapped().as_record()
             {
                 self.fields(inner, properties, required);
                 continue;
             }
             let mut property = self.schema(shape);
-            if let JsonValue::Map(entries) = &mut property {
-                if let Some(docs) = field.docs {
-                    entries.insert("description".into(), docs.trim().into());
-                }
-                if field.stability.deprecated.is_some() {
-                    entries.insert("deprecated".into(), true.into());
-                }
-            }
+            annotate(&mut property, field.docs, &field.stability);
             properties.insert(field.json.name.into(), property);
             if !field.optional {
                 required.push(field.json.name.into());
@@ -283,14 +223,7 @@ impl Builder {
                     ])
                 }
             };
-            if let JsonValue::Map(entries) = &mut alternative {
-                if let Some(docs) = case.docs {
-                    entries.insert("description".into(), docs.trim().into());
-                }
-                if case.stability.deprecated.is_some() {
-                    entries.insert("deprecated".into(), true.into());
-                }
-            }
+            annotate(&mut alternative, case.docs, &case.stability);
             if case.json.fallback {
                 fallback = Some(alternative);
             } else {
@@ -311,68 +244,50 @@ impl Builder {
     }
 }
 
+/// Adds the documentation and the deprecation of an item to its schema.
+fn annotate(schema: &mut JsonValue, docs: Option<&'static str>, stability: &Stability) {
+    let JsonValue::Map(entries) = schema else {
+        return;
+    };
+    if let Some(docs) = docs {
+        entries.insert("description".into(), docs.trim().into());
+    }
+    if stability.deprecated.is_some() {
+        entries.insert("deprecated".into(), true.into());
+    }
+}
+
 /// Returns the schema of a scalar.
 fn scalar_schema(scalar: Scalar) -> JsonValue {
-    let integer = |min: JsonValue, max: JsonValue| {
-        object([
-            ("type", "integer".into()),
-            ("minimum", min),
-            ("maximum", max),
-        ])
-    };
-    let string = |format: &str| object([("type", "string".into()), ("format", format.into())]);
     match scalar {
         Scalar::Bool => object([("type", "boolean".into())]),
-        Scalar::I8 => integer(i8::MIN.into(), i8::MAX.into()),
-        Scalar::I16 => integer(i16::MIN.into(), i16::MAX.into()),
-        Scalar::I32 => {
-            object([
-                ("type", "integer".into()),
-                ("format", "int32".into()),
-                ("minimum", JsonValue::from(i32::MIN)),
-                ("maximum", JsonValue::from(i32::MAX)),
-            ])
-        }
-        Scalar::U8 => integer(0.into(), u8::MAX.into()),
-        Scalar::U16 => integer(0.into(), u16::MAX.into()),
-        Scalar::U32 => {
-            object([
-                ("type", "integer".into()),
-                ("format", "uint32".into()),
-                ("minimum", JsonValue::from(0)),
-                ("maximum", JsonValue::from(u32::MAX)),
-            ])
-        }
-        Scalar::Idx => object([("type", "integer".into()), ("minimum", JsonValue::from(0))]),
+        Scalar::I8 => integer(None, i8::MIN, i8::MAX),
+        Scalar::I16 => integer(None, i16::MIN, i16::MAX),
+        Scalar::I32 => integer(Some("int32"), i32::MIN, i32::MAX),
+        Scalar::U8 => integer(None, u8::MIN, u8::MAX),
+        Scalar::U16 => integer(None, u16::MIN, u16::MAX),
+        Scalar::U32 => integer(Some("uint32"), u32::MIN, u32::MAX),
+        Scalar::Idx => object([("type", "integer".into()), ("minimum", 0.into())]),
         // Integers, or decimal strings beyond 2^53 - 1.
         Scalar::I64 => {
             object([
-                (
-                    "type",
-                    JsonValue::from(vec!["integer".into(), "string".into()]),
-                ),
+                ("type", types(["integer", "string"])),
                 ("format", "int64".into()),
-                ("pattern", "^-?[0-9]+$".into()),
+                ("pattern", SIGNED_PATTERN.into()),
             ])
         }
         Scalar::U64 => {
             object([
-                (
-                    "type",
-                    JsonValue::from(vec!["integer".into(), "string".into()]),
-                ),
+                ("type", types(["integer", "string"])),
                 ("format", "uint64".into()),
-                ("minimum", JsonValue::from(0)),
-                ("pattern", "^[0-9]+$".into()),
+                ("minimum", 0.into()),
+                ("pattern", UNSIGNED_PATTERN.into()),
             ])
         }
         // Non-finite floats are strings.
         Scalar::F32 | Scalar::F64 => {
             object([
-                (
-                    "type",
-                    JsonValue::from(vec!["number".into(), "string".into()]),
-                ),
+                ("type", types(["number", "string"])),
                 ("pattern", "^(NaN|[+-]?Infinity)$".into()),
             ])
         }
@@ -387,6 +302,26 @@ fn scalar_schema(scalar: Scalar) -> JsonValue {
         Scalar::Timestamp => string("date-time"),
         Scalar::Date => string("date"),
     }
+}
+
+/// Returns the schema of an integer that is always a number.
+fn integer<T: Into<JsonValue>>(format: Option<&str>, min: T, max: T) -> JsonValue {
+    let mut entries = Map::from_iter([(Str::from("type"), JsonValue::from("integer"))]);
+    if let Some(format) = format {
+        entries.insert("format".into(), format.into());
+    }
+    entries.insert("minimum".into(), min.into());
+    entries.insert("maximum".into(), max.into());
+    entries.into()
+}
+
+/// Returns the schema of a string with the given format.
+fn string(format: &str) -> JsonValue {
+    object([("type", "string".into()), ("format", format.into())])
+}
+
+fn types<const N: usize>(names: [&str; N]) -> JsonValue {
+    JsonValue::from(names.map(JsonValue::from).to_vec())
 }
 
 /// Returns the name of a JSON type in JSON Schema.

@@ -3,7 +3,7 @@
 //!
 //! The generated code is produced at build time from the bundle at
 //! `lib/openapi/` (alongside its `json_schema` dep at `lib/json-schema/`)
-//! via [`sidex_build_rs`]; nothing is checked in, so the encoding of the
+//! via `sidex-build-rs`; nothing is checked in, so the encoding of the
 //! generated types tracks the current `sidex-gen-rs` codegen automatically.
 //! Both bundles are kept inside this crate so a downstream consumer
 //! vendoring only the published `sidex-types-openapi` package still has

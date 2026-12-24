@@ -21,13 +21,13 @@ use crate::types::Map;
 use crate::types::Str;
 
 /// Callback receiving a view of a JSON value.
-pub(super) type ViewFn<'f> = dyn FnMut(ValueView<'_>) -> Result<(), EncodeError> + 'f;
+pub(crate) type ViewFn<'f> = dyn FnMut(ValueView<'_>) -> Result<(), EncodeError> + 'f;
 
 /// Callback receiving an entry of a map.
 type EntryFn<'f> = dyn FnMut(&str, ValueView<'_>) -> Result<(), EncodeError> + 'f;
 
 /// Maps a typed view to a JSON value view and passes it to `f`.
-pub(super) fn view(view: &View<'_>, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
+pub(crate) fn view(view: &View<'_>, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
     match view {
         View::Bool(value) => f(ValueView::Bool(*value)),
         View::I8(value) => f(ValueView::Int((*value).into())),
@@ -178,7 +178,7 @@ fn value(value: &JsonValue, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
 }
 
 /// Passes the text of a map key to `f`.
-fn key(
+pub(crate) fn with_map_key(
     key: &View<'_>,
     f: &mut dyn FnMut(&str) -> Result<(), EncodeError>,
 ) -> Result<(), EncodeError> {
@@ -234,7 +234,7 @@ impl ValueMapView for MappedMap<'_> {
 
     fn each(&self, f: &mut EntryFn<'_>) -> Result<(), EncodeError> {
         self.0.each(&mut |map_key, map_value| {
-            key(&map_key, &mut |text| {
+            with_map_key(&map_key, &mut |text| {
                 view(&map_value, &mut |item| f(text, item))
             })
         })

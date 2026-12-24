@@ -17,6 +17,7 @@ use crate::formats::view::ValueView;
 /// Syntax that a [`SerializeView`] is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Syntax {
+    #[cfg(feature = "json")]
     Json,
     /// TOML has no `null` and only signed 64-bit integers. Map entries whose
     /// value is `null` are omitted, `null` in arrays cannot be written, and

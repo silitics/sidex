@@ -14,9 +14,9 @@ use crate::DecodeError;
 use crate::Encode;
 use crate::EncodeError;
 use crate::decode::Path;
-use crate::formats::bridge;
-use crate::formats::bridge::SerializeView;
-use crate::formats::bridge::Syntax;
+use crate::formats::serialize;
+use crate::formats::serialize::SerializeView;
+use crate::formats::serialize::Syntax;
 use crate::types::JsonValue;
 use crate::types::Map;
 use crate::types::Number;
@@ -24,14 +24,14 @@ use crate::types::Str;
 
 /// Writes `value` as compact JSON.
 pub fn to_string<T: Encode + ?Sized>(value: &T) -> Result<String, EncodeError> {
-    bridge::encode(value, Syntax::Json, |view: &SerializeView<'_, '_>| {
+    serialize::encode(value, Syntax::Json, |view: &SerializeView<'_, '_>| {
         serde_json::to_string(view)
     })
 }
 
 /// Writes `value` as indented JSON.
 pub fn to_string_pretty<T: Encode + ?Sized>(value: &T) -> Result<String, EncodeError> {
-    bridge::encode(value, Syntax::Json, |view: &SerializeView<'_, '_>| {
+    serialize::encode(value, Syntax::Json, |view: &SerializeView<'_, '_>| {
         serde_json::to_string_pretty(view)
     })
 }

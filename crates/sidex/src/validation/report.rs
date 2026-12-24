@@ -8,9 +8,9 @@ use crate::decode::Path;
 /// Violation of a validation rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationError {
-    pub(super) path: Path,
-    pub(super) code: &'static str,
-    pub(super) message: Cow<'static, str>,
+    pub(crate) path: Path,
+    pub(crate) code: &'static str,
+    pub(crate) message: Cow<'static, str>,
 }
 
 impl ValidationError {
@@ -46,7 +46,7 @@ impl std::error::Error for ValidationError {}
 /// A report contains at least one error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationReport {
-    pub(super) errors: Vec<ValidationError>,
+    pub(crate) errors: Vec<ValidationError>,
 }
 
 impl ValidationReport {

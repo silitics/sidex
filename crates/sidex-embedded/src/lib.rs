@@ -8,16 +8,15 @@
 //! # Concepts
 //!
 //! Types implement [`Decode`] by reading their JSON representation with a
-//! [`Reader`](json::Reader) and [`Encode`] by writing it with a
-//! [`Writer`](json::Writer). Types that can be keys of maps also implement
-//! [`MapKey`].
+//! [`Reader`] and [`Encode`] by writing it with a [`Writer`]. Types that can
+//! be keys of maps also implement [`MapKey`].
 //!
 //! Decoding reads from a byte slice holding the entire input. Decoded values
 //! borrow strings, sequences, maps, bytes, and JSON values from the input
 //! instead of copying them, so the input must outlive them. Their types, such
-//! as [`Str`](types::Str) and [`Seq`](types::Seq), keep the input and decode
-//! it on access (see [`types`]). Decoding checks the entire input, so
-//! iterating over sequences and maps cannot fail.
+//! as [`Str`] and [`Seq`](types::Seq), keep the input and decode it on access
+//! (see [`types`]). Decoding checks the entire input, so iterating over
+//! sequences and maps cannot fail.
 //!
 //! Encoding writes to a byte slice or to a [`Sink`](json::Sink), for instance,
 //! a network connection. Values to encode borrow their data from the
@@ -82,7 +81,6 @@
 //! ```
 
 #![no_std]
-#![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(test)]
 extern crate std;

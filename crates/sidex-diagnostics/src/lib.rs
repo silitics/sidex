@@ -23,7 +23,7 @@
 //!     .with_help("Try X instead of Y.");
 //! ```
 //!
-//! For convenience, diagnostics can also be created from any [`Error`][std::error::Error]
+//! For convenience, diagnostics can also be created from any [`std::error::Error`]
 //! with the [`Into`] conversion trait. In particular, this enables the usage of `?` to
 //! turn arbitrary errors which may occur into diagnostics. Note that unless explicitly
 //! set, the resulting diagnostics do not have a primary source span. In fact, they

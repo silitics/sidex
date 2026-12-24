@@ -1,6 +1,6 @@
 //! Formatter for Sidex schemas.
 //!
-//! [`format`] prints the syntax tree of a schema in a canonical layout:
+//! [`format()`] prints the syntax tree of a schema in a canonical layout:
 //!
 //! - Imports are at the top, one per line and sorted. Imports from other bundles come
 //!   before imports from the same bundle, with a blank line between bundles.

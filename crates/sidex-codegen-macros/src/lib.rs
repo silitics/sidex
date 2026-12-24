@@ -1,7 +1,7 @@
 //! Implementation of the `quote!` macro of `sidex-codegen`, whose documentation
 //! describes the template syntax.
 //!
-//! [`template`] parses templates and [`expand`] translates them into Rust code
+//! `template` parses templates and `expand` translates them into Rust code
 //! that builds a `Code` fragment.
 
 mod expand;
