@@ -5,6 +5,7 @@ use proc_macro2::TokenStream;
 use quote::format_ident;
 use quote::quote;
 use sidex_attrs_api::stability_of;
+use sidex_attrs_json::JsonRecordTypeAttrs;
 use sidex_attrs_json::field_attrs as json_field_attrs;
 use sidex_attrs_json::record_type_attrs;
 use sidex_attrs_rust::deprecated_attr;
@@ -25,128 +26,135 @@ struct Field {
     deprecated: TokenStream,
     ty: TokenStream,
     optional: bool,
-    /// JSON name followed by its aliases.
-    json_names: Vec<String>,
+    json_name: String,
+    /// Other JSON names that decoding accepts.
+    aliases: Vec<String>,
     inline: bool,
 }
 
 impl DefGenerator<'_, '_> {
+    /// Generates the struct for a record and its implementations.
     pub(crate) fn record(&self, record: &ir::RecordTypeDef) -> Result<TokenStream> {
-        let rt = runtime();
-        let record_attrs = record_type_attrs(self.def)?;
-        let fields = record
-            .fields
-            .iter()
-            .map(|field| {
-                let rust_attrs = rust_field_attrs(field)?;
-                if !rust_attrs.wrappers.is_empty() {
-                    return Err(Box::new(Diagnostic::error(format!(
-                        "Field `{}` of `{}` uses `#[rust(box)]`, `#[rust(arc)]`, `#[rust(rc)]`, \
-                         or `#[rust(wrap)]`, which the `rust-embedded` backend does not support.",
-                        field.name.as_str(),
-                        self.def.name.as_str()
-                    ))));
-                }
-                let json_attrs = json_field_attrs(field)?;
-                let stability = stability_of(&field.typed_attrs)?;
-                Ok(Field {
-                    ident: rust_ident(rust_attrs.name.as_deref().unwrap_or(field.name.as_str()))?,
-                    docs: docs(&stability, "", field.docs.as_ref()),
-                    deprecated: deprecated_attr(&stability),
-                    ty: self.resolve(&field.typ)?,
-                    optional: field.is_optional,
-                    json_names: std::iter::once(record_attrs.field_name(field, &json_attrs))
-                        .chain(json_attrs.aliases)
-                        .collect(),
-                    inline: json_attrs.inline,
-                })
-            })
+        let attrs = record_type_attrs(self.def)?;
+        let fields = record.fields.iter();
+        let fields = fields
+            .map(|field| self.field(&attrs, field))
             .collect::<Result<Vec<_>>>()?;
-
-        let field_definitions = fields.iter().map(|field| {
-            let Field {
-                ident,
-                docs,
-                deprecated,
-                ty,
-                ..
-            } = field;
-            let ty = if field.optional {
-                quote! { ::core::option::Option<#ty> }
-            } else {
-                quote! { #ty }
-            };
-            quote! {
-                #docs
-                #deprecated
-                pub #ident: #ty,
-            }
-        });
-
-        let mut inline_decodes = Vec::new();
-        let mut names = Vec::new();
-        let mut construct = Vec::new();
-        let mut encode_fields = Vec::new();
-        for field in &fields {
-            let ident = &field.ident;
-            let ty = &field.ty;
-            if field.inline {
-                let var = format_ident!("__inline_{}", inline_decodes.len());
-                inline_decodes.push(quote! {
-                    let #var = <#ty as #rt::Decode<'a>>::decode(&mut reader.clone())?;
-                });
-                construct.push(quote! { #ident: #var, });
-                encode_fields.push(quote! {
-                    #rt::Encode::encode_fields(&self.#ident, object)?;
-                });
-                continue;
-            }
-            let index = names.len();
-            let json_names = &field.json_names;
-            names.push(quote! { &[#(#json_names),*] });
-            let json_name = &field.json_names[0];
-            if field.optional {
-                construct.push(quote! { #ident: fields.optional(#index)?, });
-                encode_fields.push(quote! {
-                    if let ::core::option::Option::Some(value) = &self.#ident {
-                        #rt::Encode::encode(value, object.field(#json_name)?)?;
-                    }
-                });
-            } else {
-                construct.push(quote! { #ident: fields.required(#index)?, });
-                encode_fields.push(quote! {
-                    #rt::Encode::encode(&self.#ident, object.field(#json_name)?)?;
-                });
-            }
-        }
-
+        let definitions = fields.iter().map(field_definition);
+        let decode = self.decode_record(&fields);
+        let encode = self.encode_record(&fields);
         let ident = &self.ident;
         let meta = self.meta()?;
         let decl_generics = self.decl_generics();
-        let self_ty = self.self_ty();
-        let decode_generics = self.decode_generics();
-        let encode_generics = self.encode_generics();
         Ok(quote! {
             #meta
             pub struct #ident #decl_generics {
-                #(#field_definitions)*
+                #(#definitions)*
             }
 
+            #decode
+            #encode
+        })
+    }
+
+    /// Collects what the generated code needs to know about a field.
+    fn field(&self, record_attrs: &JsonRecordTypeAttrs, field: &ir::Field) -> Result<Field> {
+        let rust_attrs = rust_field_attrs(field)?;
+        if !rust_attrs.wrappers.is_empty() {
+            return Err(Box::new(Diagnostic::error(format!(
+                "Field `{}` of `{}` uses `#[rust(box)]`, `#[rust(arc)]`, `#[rust(rc)]`, or \
+                 `#[rust(wrap)]`, which the `rust-embedded` backend does not support.",
+                field.name.as_str(),
+                self.def.name.as_str()
+            ))));
+        }
+        let json_attrs = json_field_attrs(field)?;
+        let stability = stability_of(&field.typed_attrs)?;
+        Ok(Field {
+            ident: rust_ident(rust_attrs.name.as_deref().unwrap_or(field.name.as_str()))?,
+            docs: docs(&stability, "", field.docs.as_ref()),
+            deprecated: deprecated_attr(&stability),
+            ty: self.resolve(&field.typ)?,
+            optional: field.is_optional,
+            json_name: record_attrs.field_name(field, &json_attrs),
+            aliases: json_attrs.aliases,
+            inline: json_attrs.inline,
+        })
+    }
+
+    /// Generates the implementation of `Decode`.
+    ///
+    /// Inline fields decode from a copy of the reader, so that they see the
+    /// same object as the record itself.
+    fn decode_record(&self, fields: &[Field]) -> TokenStream {
+        let rt = runtime();
+        let mut inline = Vec::new();
+        let mut names = Vec::new();
+        let mut construct = Vec::new();
+        for field in fields {
+            let Field { ident, ty, .. } = field;
+            if field.inline {
+                let var = format_ident!("__inline_{}", inline.len());
+                inline.push(quote! {
+                    let #var = <#ty as #rt::Decode<'a>>::decode(&mut reader.clone())?;
+                });
+                construct.push(quote! { #ident: #var, });
+                continue;
+            }
+            let method = if field.optional {
+                quote! { optional }
+            } else {
+                quote! { required }
+            };
+            let index = names.len();
+            construct.push(quote! { #ident: fields.#method(#index)?, });
+            let Field {
+                json_name, aliases, ..
+            } = field;
+            names.push(quote! { &[#json_name #(, #aliases)*] });
+        }
+        let self_ty = self.self_ty();
+        let generics = self.decode_generics();
+        quote! {
             #[automatically_derived]
-            impl #decode_generics #rt::Decode<'a> for #self_ty {
+            impl #generics #rt::Decode<'a> for #self_ty {
                 const IS_RECORD: bool = true;
 
                 fn decode(
                     reader: &mut #rt::json::Reader<'a>,
                 ) -> ::core::result::Result<Self, #rt::DecodeError> {
-                    #(#inline_decodes)*
+                    #(#inline)*
                     let fields = reader.record(&[#(#names),*])?;
                     ::core::result::Result::Ok(Self { #(#construct)* })
                 }
             }
+        }
+    }
 
+    /// Generates the implementation of `Encode`.
+    fn encode_record(&self, fields: &[Field]) -> TokenStream {
+        let rt = runtime();
+        let fields = fields.iter().map(|field| {
+            let Field {
+                ident, json_name, ..
+            } = field;
+            if field.inline {
+                quote! { #rt::Encode::encode_fields(&self.#ident, object)?; }
+            } else if field.optional {
+                quote! {
+                    if let ::core::option::Option::Some(value) = &self.#ident {
+                        #rt::Encode::encode(value, object.field(#json_name)?)?;
+                    }
+                }
+            } else {
+                quote! { #rt::Encode::encode(&self.#ident, object.field(#json_name)?)?; }
+            }
+        });
+        let self_ty = self.self_ty();
+        let generics = self.encode_generics();
+        quote! {
             #[automatically_derived]
-            impl #encode_generics #rt::Encode for #self_ty {
+            impl #generics #rt::Encode for #self_ty {
                 fn encode(
                     &self,
                     writer: &mut #rt::json::Writer<'_>,
@@ -164,10 +172,31 @@ impl DefGenerator<'_, '_> {
                     &self,
                     object: &mut #rt::json::ObjectWriter<'_, '_>,
                 ) -> ::core::result::Result<(), #rt::EncodeError> {
-                    #(#encode_fields)*
+                    #(#fields)*
                     ::core::result::Result::Ok(())
                 }
             }
-        })
+        }
+    }
+}
+
+/// Generates the field of the struct.
+fn field_definition(field: &Field) -> TokenStream {
+    let Field {
+        ident,
+        docs,
+        deprecated,
+        ty,
+        ..
+    } = field;
+    let ty = if field.optional {
+        quote! { ::core::option::Option<#ty> }
+    } else {
+        quote! { #ty }
+    };
+    quote! {
+        #docs
+        #deprecated
+        pub #ident: #ty,
     }
 }

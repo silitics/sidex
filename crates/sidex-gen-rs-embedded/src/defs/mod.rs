@@ -23,6 +23,7 @@ use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
 use crate::context::Ctx;
+use crate::context::with_args;
 
 /// Generates the Rust type of a definition and its implementations.
 pub(crate) fn generate(ctx: &Ctx<'_>, def_ref: ir::DefRef) -> Result<TokenStream> {
@@ -30,7 +31,6 @@ pub(crate) fn generate(ctx: &Ctx<'_>, def_ref: ir::DefRef) -> Result<TokenStream
     let keyed = ctx.keyed_vars(def_ref.def);
     let generator = DefGenerator {
         ctx,
-        def_ref,
         def,
         ident: rust_ident(def.name.as_str())?,
         stability: stability_of(&def.typed_attrs)?,
@@ -42,6 +42,11 @@ pub(crate) fn generate(ctx: &Ctx<'_>, def_ref: ir::DefRef) -> Result<TokenStream
             .map(|(index, var)| Ok((rust_ident(var.name.as_str())?, keyed.contains(&index))))
             .collect::<Result<_>>()?,
     };
+    if let Some(rust_type) = ctx.parse_configured_type(def_ref)? {
+        let vars = def.vars.iter().map(|var| rust_ident(var.name.as_str()));
+        let args = vars.collect::<Result<Vec<_>>>()?;
+        return Ok(generator.type_alias(&with_args(rust_type, &args)));
+    }
     match &def.kind {
         ir::DefKind::RecordType(record) => generator.record(record),
         ir::DefKind::VariantType(variant) => generator.variant(variant),
@@ -54,7 +59,6 @@ pub(crate) fn generate(ctx: &Ctx<'_>, def_ref: ir::DefRef) -> Result<TokenStream
 /// Generator for one definition.
 struct DefGenerator<'g, 'cx> {
     ctx: &'g Ctx<'cx>,
-    def_ref: ir::DefRef,
     def: &'g ir::Def,
     ident: Ident,
     stability: Stability,

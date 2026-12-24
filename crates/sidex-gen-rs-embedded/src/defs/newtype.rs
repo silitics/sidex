@@ -12,6 +12,7 @@ use crate::context::OpaqueRepr;
 use crate::context::runtime;
 
 impl DefGenerator<'_, '_> {
+    /// Generates the tuple struct for a wrapper and its implementations.
     pub(crate) fn wrapper(&self, wrapper: &ir::WrapperTypeDef) -> Result<TokenStream> {
         let wrapped = self.resolve(&wrapper.wrapped)?;
         let map_key = self
@@ -21,14 +22,13 @@ impl DefGenerator<'_, '_> {
         self.newtype(&wrapped, map_key)
     }
 
+    /// Generates the type alias for an alias.
     pub(crate) fn alias(&self, alias: &ir::TypeAliasDef) -> Result<TokenStream> {
         Ok(self.type_alias(&self.resolve(&alias.aliased)?))
     }
 
+    /// Generates the tuple struct for an opaque type and its implementations.
     pub(crate) fn opaque(&self) -> Result<TokenStream> {
-        if let Some(rust_type) = self.ctx.parse_configured_type(self.def_ref)? {
-            return Ok(self.type_alias(&quote! { #rust_type }));
-        }
         if !self.vars.is_empty() {
             return Err(Box::new(
                 Diagnostic::error(format!(
@@ -47,7 +47,7 @@ impl DefGenerator<'_, '_> {
     }
 
     /// Generates a type alias for the given type.
-    fn type_alias(&self, target: &TokenStream) -> TokenStream {
+    pub(crate) fn type_alias(&self, target: &TokenStream) -> TokenStream {
         let docs = self.docs();
         let ident = &self.ident;
         let generics = self.type_args();

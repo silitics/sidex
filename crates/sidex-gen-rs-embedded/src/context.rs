@@ -9,6 +9,8 @@
 use std::collections::BTreeSet;
 
 use proc_macro2::TokenStream;
+use proc_macro2::TokenTree;
+use quote::ToTokens;
 use quote::quote;
 use sidex_attrs_json::opaque_type_attrs;
 use sidex_attrs_json::types::JsonShape;
@@ -173,11 +175,7 @@ impl<'cx> Ctx<'cx> {
             quote! {}
         };
         if let Some(rust_type) = self.parse_configured_type(instance.def)? {
-            return Ok(if args.is_empty() {
-                quote! { #rust_type }
-            } else {
-                quote! { #rust_type<#(#args,)*> }
-            });
+            return Ok(with_args(rust_type, &args));
         }
         let target = &self.unit[instance.def];
         if let Some(builtin) = self.unit.builtin(target) {
@@ -241,8 +239,8 @@ impl<'cx> Ctx<'cx> {
             schema: def.schema,
             def: ir::DefIdx::from(idx),
         };
-        if let Some(rust_type) = self.configured_type(def_ref) {
-            return Ok(rust_type.contains("'a"));
+        if let Some(rust_type) = self.parse_configured_type(def_ref)? {
+            return Ok(mentions_lifetime(rust_type.into_token_stream()));
         }
         if let Some(builtin) = self.unit.builtin(def) {
             return Ok(borrows(builtin));
@@ -274,6 +272,38 @@ impl<'cx> Ctx<'cx> {
             self.collect_keyed(typ, keyed);
         }
     }
+}
+
+/// Adds type arguments to those that a configured Rust type already has, such as
+/// the lifetime in `Page<'a>`.
+pub(crate) fn with_args(mut rust_type: syn::Type, args: &[impl ToTokens]) -> TokenStream {
+    if let syn::Type::Path(path) = &mut rust_type
+        && let Some(segment) = path.path.segments.last_mut()
+        && !args.is_empty()
+    {
+        let existing = match &segment.arguments {
+            syn::PathArguments::AngleBracketed(existing) => existing.args.iter().collect(),
+            _ => Vec::new(),
+        };
+        segment.arguments = syn::PathArguments::AngleBracketed(syn::parse_quote! {
+            <#(#existing,)* #(#args,)*>
+        });
+    }
+    rust_type.into_token_stream()
+}
+
+/// Whether the lifetime `'a` occurs in a type.
+fn mentions_lifetime(tokens: TokenStream) -> bool {
+    let mut is_lifetime = false;
+    tokens.into_iter().any(|token| {
+        let after_quote = is_lifetime;
+        is_lifetime = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '\'');
+        match token {
+            TokenTree::Group(group) => mentions_lifetime(group.stream()),
+            TokenTree::Ident(ident) => after_quote && ident == "a",
+            _ => false,
+        }
+    })
 }
 
 /// Whether the Rust type of a builtin borrows.

@@ -25,3 +25,39 @@ fn groups() {
     assert!(code.contains("pub mod groups"));
     assert!(!code.contains("pub mod data"));
 }
+
+/// Definitions with a configured Rust type become aliases of it, which take the lifetime
+/// of the configured type.
+#[test]
+fn configured_types() {
+    let (bundle, _) = sidex_testing::compile_text(
+        "record Page<T> { items: [T] } record Count { value: u8 } record User { \
+         pages: Page<Count>, count: Count }",
+    );
+    let path = |name| format!("{}::{name}", schema_path(&bundle));
+    let table = [
+        (path("Page"), "crate::Page<'a>".to_owned()),
+        (path("Count"), "crate::Count".to_owned()),
+    ];
+    let mut config = Config::default();
+    config.types.table.extend(table);
+    let files = bundle.generate(&EmbeddedRustGenerator, &config).unwrap();
+    let code = files["mod.rs"].replace(' ', "");
+    assert!(
+        code.contains("pubtypePage<'a,T>=crate::Page<'a,T,>;"),
+        "{code}"
+    );
+    assert!(code.contains("pubtypeCount=crate::Count;"), "{code}");
+    assert!(code.contains("pubstructUser<'a,>{"), "{code}");
+    assert!(
+        code.contains("pubpages:crate::Page<'a,crate::Count,>,"),
+        "{code}"
+    );
+}
+
+/// Path of the schema with the definition `User`.
+fn schema_path(bundle: &sidex_testing::CompiledBundle) -> String {
+    let def = bundle.def("User");
+    let path = bundle.ir.def_path(def);
+    format!("::{}::{}", path.bundle, path.schema)
+}
