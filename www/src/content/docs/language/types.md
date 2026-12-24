@@ -146,17 +146,3 @@ record Node {
 ```
 
 This makes the Rust type finite in size without changing its JSON representation.
-
-## Standard Option and Result
-
-The standard bundle provides explicit optional values and results:
-
-```sidex
-import ::std::option::Option
-import ::std::result::Result
-
-alias OptionalName: Option<string>
-alias LookupResult: Result<string, string>
-```
-
-These are variants with `None`/`Some` and `Ok`/`Err` cases. They differ from an optional record field: the field's presence and the value stored in it are separate choices. When defining a domain-specific result, a custom variant often communicates more than `Result<T, E>`.

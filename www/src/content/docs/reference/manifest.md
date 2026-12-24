@@ -65,7 +65,7 @@ mobile = "MobileApi"
 
 Generated types always carry their validation rules, so Rust has no `validate` plugin.
 
-The `types` plugin is automatically enabled. User mappings take precedence over built-in defaults.
+User mappings take precedence over built-in defaults.
 
 ## Rust Embedded Backend
 
@@ -111,7 +111,7 @@ identity = "@example/identity-models"
 | `types.table`     | Built-in mappings | Fully qualified Sidex path to type expression   |
 | `opaque_lowering` | `native`          | Same JSON-based lowering for both current modes |
 
-The `types` plugin is automatically enabled. If you supply a `types.table`, include all mappings your model needs: the TypeScript configuration deserializes that table as supplied instead of merging it with the default table.
+User mappings take precedence over built-in defaults.
 
 ## Python Backend
 
@@ -133,7 +133,7 @@ identity = "identity_models"
 | `types.table`     | Built-in mappings | Fully qualified Sidex path to Python type expression |
 | `opaque_lowering` | `native`          | Opaque representation strategy                       |
 
-When providing `types.table`, supply the mappings needed by the model. A supplied Python table also replaces the default table. Python generation has no configurable generator plugin list.
+User mappings take precedence over built-in defaults.
 
 ## Opaque Lowering
 

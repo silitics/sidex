@@ -37,8 +37,10 @@ variant ReadingStatus {
     Finished,
 
     /// Audio streaming is still being designed.
-    #[unstable(feature = "audio_streaming",
-               issue = "https://github.com/silitics/sidex/issues/example")]
+    #[unstable(
+        feature = "audio_streaming",
+        issue = "https://github.com/silitics/sidex/issues/example"
+    )]
     Streaming,
 }
 
@@ -46,8 +48,11 @@ variant ReadingStatus {
 ///
 /// Scheduled for removal: once the bundle hits 2.0.0, `sidex check` will
 /// promote this from a warning to an error.
-#[deprecated(since = "1.5.0", remove_in = "2.0.0",
-             note = "Use the JSON exporter (`json::export`) instead.")]
+#[deprecated(
+    since = "1.5.0",
+    remove_in = "2.0.0",
+    note = "Use the JSON exporter (`json::export`) instead."
+)]
 record CsvExport {
     delimiter: string,
     include_header: bool,

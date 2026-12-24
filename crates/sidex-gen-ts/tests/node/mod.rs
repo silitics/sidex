@@ -39,17 +39,14 @@ pub struct Project {
 }
 
 impl Project {
-    /// Creates a project, or returns [`None`] if the test should be skipped because a
-    /// tool is not installed or the environment variable `SIDEX_SKIP_NODE_TESTS` is
-    /// set.
+    /// Creates a project, or returns [`None`] to skip the test if the environment
+    /// variable `SIDEX_SKIP_NODE_TESTS` is set.
     pub fn new() -> Option<Self> {
         if env::var_os("SIDEX_SKIP_NODE_TESTS").is_some() {
             return None;
         }
-        let (Some(node), Some(tsc)) = (find_tool("node"), find_tool("tsc")) else {
-            eprintln!("Skipped because `node` or `tsc` is not installed.");
-            return None;
-        };
+        let node = find_tool("node");
+        let tsc = find_tool("tsc");
         let dir = tempfile::tempdir().unwrap();
         for package in ["types", "validate"] {
             let target = dir.path().join(package);
@@ -93,8 +90,12 @@ fn run(command: &mut Command) -> String {
     stdout
 }
 
-fn find_tool(name: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?)
+fn find_tool(name: &str) -> PathBuf {
+    let path = env::var_os("PATH").unwrap_or_default();
+    env::split_paths(&path)
         .map(|dir| dir.join(name))
         .find(|path| path.is_file())
+        .unwrap_or_else(|| {
+            panic!("`{name}` is not installed; set `SIDEX_SKIP_NODE_TESTS` to skip this test")
+        })
 }

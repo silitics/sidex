@@ -1,13 +1,12 @@
 [package]
 name = "sidex-validate-expr"
+description = "Parser for the expressions in Sidex's validation rules."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-
-description = "Expression grammar + recognizer for Sidex's validation extension."
 
 [dependencies]
 regex.workspace = true

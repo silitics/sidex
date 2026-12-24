@@ -53,7 +53,7 @@ sidex generate BACKEND OUTPUT [--config-override KEY=VALUE]...
 | `rust`          | `mod.rs`                                            |
 | `rust-embedded` | `mod.rs`                                            |
 | `ts`            | One `.ts` per schema and `index.ts`                 |
-| `py`            | One `.py` per schema, `__init__.py`, and `py.typed` |
+| `py`            | One `.py` per schema, `__init__.py`, `_sidex.py`, and `py.typed` |
 | `json-schema`   | Type schema documents and `schema-defs.json`        |
 | `ir`            | Compact `ir.json`                                   |
 

@@ -69,7 +69,7 @@ record Page<T> {
 alias Names: Page<string>
 ```
 
-The generator writes a schema for every instance that your definitions mention, for example `bundle.schema.Page--core.builtins.string.schema.json`. It also writes a schema for the generic definition itself, in which values of a type parameter are unrestricted.
+The generator writes a schema for every instance that your definitions mention, for example `bundle.schema.Page--core.builtins.string.schema.json`. It also writes the schema `bundle.schema.Page--.schema.json` for the generic definition itself, in which values of a type parameter are unrestricted.
 
 ## Configuration
 

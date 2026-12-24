@@ -52,6 +52,7 @@ mod tests {
         };
     }
 
+    /// Values of variants with every kind of tagging match the fixtures.
     #[test]
     fn test_variant_types() {
         test::<VariantInternallyTagged<i32>>("VariantInternallyTagged");
@@ -118,6 +119,7 @@ mod tests {
         );
     }
 
+    /// Values of records match the fixtures.
     #[test]
     fn test_record_types() {
         test!(RecordFieldNamesDefault);

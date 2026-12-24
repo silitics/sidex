@@ -52,7 +52,7 @@ sidex json generate tasks::task::Task \
 
 The generator follows the type structure and JSON mapping. It does not solve `#[validate(...)]` constraints, so a generated value may fail application validation. A depth bound prefers terminating recursive choices; a model without a terminating path cannot produce a finite value.
 
-See the [CLI reference](/sidex/docs/reference/cli/#json-generate) for numeric representation flags.
+See the [CLI reference](/sidex/docs/reference/cli/#json-generate) for all options.
 
 ## Override a Backend Setting
 

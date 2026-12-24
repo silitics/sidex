@@ -47,6 +47,7 @@ macro_rules! compare {
     };
 }
 
+/// Both runtimes accept the same values and encode them to the same text.
 #[test]
 fn test_random_values() {
     let ir = sidex_testing::compile_dir("../../tests/json").ir;

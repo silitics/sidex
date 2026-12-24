@@ -37,10 +37,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Install TypeScript for the runtime integration test
+      - name: Install TypeScript for the integration tests and packages
         run: npm install --global typescript@6.0.3
       - name: Run Rust tests
         run: cargo test --workspace --all-features --locked
+      - name: Run TypeScript tests
+        working-directory: languages/typescript/packages
+        run: |
+          npm test --prefix types
+          npm test --prefix validate
       - name: Check Rust with Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Build embedded runtime and generated code without an allocator
@@ -64,6 +69,24 @@ jobs:
           toolchain: nightly-2026-07-14
           components: rustfmt
       - run: cargo +nightly-2026-07-14 fmt --all -- --check
+
+  rust-check-generated:
+    name: "Rust: Check Generated Code"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: nightly-2026-07-14
+          components: rustfmt
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99.0"
+      - run: scripts/regenerate.sh
+      - name: Check that the generated code is up to date
+        run: git diff --exit-code --stat
 
   rust-package:
     name: "Rust: Package Crates"
@@ -100,6 +123,28 @@ jobs:
           name: sidex-docs
           path: www/dist
           if-no-files-found: error
+
+  docs-examples:
+    name: "Documentation Examples"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99.0"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: "3.12"
+          version: "0.12.15"
+      - run: npm install --global pnpm@11.20.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: www
+      - run: uv run --no-project --with pydantic --with jsonschema python www/scripts/check-examples.py
 
   docs-deploy:
     name: "Deploy Documentation"

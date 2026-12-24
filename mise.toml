@@ -1,6 +1,7 @@
 [tools]
 node = "latest"
 uv = "latest"
+"npm:typescript" = "6.0.3"
 
 [tasks.run]
 description = "Run the Sidex command line tool."
@@ -29,11 +30,19 @@ run = "cargo +nightly doc --lib --document-private-items --all-features"
 
 [tasks.test]
 description = "Run all tests."
-depends = ["test:rust", "test:py"]
+depends = ["test:rust", "test:ts", "test:py"]
 
 [tasks."test:rust"]
 description = "Run Rust tests."
 run = "cargo test --workspace --all-features"
+
+[tasks."test:ts"]
+description = "Run the tests of the TypeScript packages."
+dir = "languages/typescript/packages"
+run = [
+    "npm test --prefix types",
+    "npm test --prefix validate",
+]
 
 [tasks."test:py"]
 description = "Run Python integration tests for the Python backend."
@@ -42,27 +51,7 @@ run = "uv run pytest -v"
 
 [tasks.regenerate]
 description = "Regenerate all checked-in Rust code from its schemas."
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-root=$PWD
-cargo build -p sidex-cli --bin sidex
-
-# Usage: generate BUNDLE_DIR CRATE
-generate() {
-    (cd "$1" && "$root/target/debug/sidex" generate rust "$root/crates/$2/src/generated")
-}
-
-generate lib/meta sidex-ir
-for plugin in api json py rust validate; do
-    generate "crates/sidex-core/lib/$plugin" "sidex-attrs-$plugin"
-done
-generate crates/sidex-types-json-schema/lib/json-schema sidex-types-json-schema
-generate crates/sidex-types-openapi/lib/openapi sidex-types-openapi
-
-cargo +nightly-2026-07-14 fmt --all
-'''
+run = "scripts/regenerate.sh"
 
 [tasks."install:dev"]
 description = "Install the Sidex CLI from source into the user's Cargo bin directory."
