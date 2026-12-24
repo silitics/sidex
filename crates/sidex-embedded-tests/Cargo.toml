@@ -19,9 +19,9 @@ sidex-build-rs.workspace = true
 serde_json.workspace = true
 # Required for comparing the embedded runtime with the `sidex` crate.
 sidex.workspace = true
-sidex-core.workspace = true
 sidex-fuzz.workspace = true
 sidex-serde-tests.workspace = true
+sidex-testing.workspace = true
 
 [lints]
 workspace = true

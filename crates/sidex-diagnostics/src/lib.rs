@@ -120,6 +120,7 @@ const LOCK_INVARIANT: &str = "no code panics while holding the lock";
 /// A *diagnostic report* is a collection of diagnostics.
 ///
 /// Note that a report can only be created via a diagnostic context.
+#[derive(Debug)]
 pub struct Report {
     diagnostics: Vec<Diagnostic>,
 }
@@ -276,6 +277,12 @@ impl Diagnostic {
     #[track_caller]
     pub fn hint<M: Into<String>>(message: M) -> Self {
         Self::new(Severity::Hint, message)
+    }
+
+    /// The span of the diagnostic.
+    #[must_use]
+    pub fn span(&self) -> Option<&ir::Span> {
+        self.span.as_ref()
     }
 
     /// Sets the span of the diagnostic.

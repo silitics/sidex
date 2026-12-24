@@ -108,6 +108,12 @@ pub fn render<W: io::Write>(
     builder.add_labels(diagnostic.labels.iter().map(|label| {
         ariadne::Label::new(label.span().clone().into()).with_message(&label.message)
     }));
+    if diagnostic.labels.is_empty()
+        && let Some(span) = &diagnostic.span
+    {
+        // Without any label, the location would not be shown.
+        builder.add_label(ariadne::Label::new(span.clone().into()));
+    }
     if let Some(help) = &diagnostic.help {
         builder.set_help(help);
     }

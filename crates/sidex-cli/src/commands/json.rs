@@ -1,10 +1,12 @@
-//! The `json` command group — JSON-format helpers built on the canonical
-//! Sidex JSON shape.
+//! The commands `json …`.
 
+use std::io;
 use std::io::Write;
+use std::process::ExitCode;
 
 use clap::Parser;
 use clap::Subcommand;
+use eyre::OptionExt;
 use eyre::Result;
 use rand::RngCore;
 use rand::SeedableRng;
@@ -12,95 +14,81 @@ use rand_chacha::ChaCha8Rng;
 use sidex_fuzz::Config;
 use sidex_fuzz::Source;
 
-use crate::utils::load_unit_and_bundle;
+use crate::compile::compile_bundle;
 
-#[derive(Parser, Debug)]
-pub struct JsonArgs {
+#[derive(Debug, Parser)]
+pub(crate) struct JsonArgs {
     #[clap(subcommand)]
-    pub command: JsonCommand,
+    command: JsonCommand,
 }
 
-#[derive(Subcommand, Debug)]
-pub enum JsonCommand {
+#[derive(Debug, Subcommand)]
+enum JsonCommand {
     /// Generate random JSON instances conforming to a Sidex type.
     Generate(GenerateArgs),
 }
 
-#[derive(Parser, Debug)]
-pub struct GenerateArgs {
+#[derive(Debug, Parser)]
+struct GenerateArgs {
     /// Fully qualified type to generate, in the form `bundle::schema::Name`.
-    pub type_path: String,
+    type_path: String,
     /// Number of samples to emit (one JSON value per line).
     #[clap(long, default_value_t = 1)]
-    pub count: usize,
+    count: usize,
     /// Seed for the PRNG. Random by default; pass an explicit value for
     /// reproducible output.
     #[clap(long)]
-    pub seed: Option<u64>,
+    seed: Option<u64>,
     /// Pretty-print each JSON sample on its own.
     ///
     /// Without this flag samples are emitted as compact JSON, one per line, so
     /// the output is line-addressable for piping into round-trip harnesses.
     #[clap(long)]
-    pub pretty: bool,
+    pretty: bool,
     /// Maximum recursion depth for nested types.
     #[clap(long)]
-    pub max_depth: Option<usize>,
+    max_depth: Option<usize>,
     /// Maximum length of generated lists, maps, and free-form objects.
     #[clap(long)]
-    pub max_collection_len: Option<usize>,
+    max_collection_len: Option<usize>,
     /// Maximum length of generated strings and free-form object keys.
     #[clap(long)]
-    pub max_string_len: Option<usize>,
+    max_string_len: Option<usize>,
 }
 
-pub fn exec(args: &JsonArgs) -> Result<()> {
+pub(crate) fn run(args: &JsonArgs) -> Result<ExitCode> {
     match &args.command {
-        JsonCommand::Generate(generate_args) => exec_generate(generate_args),
+        JsonCommand::Generate(args) => generate(args),
     }
 }
 
-fn exec_generate(args: &GenerateArgs) -> Result<()> {
-    let (unit, _bundle, _transformer) = load_unit_and_bundle(None)?;
-
-    let typ = sidex_fuzz::lookup_type(&unit, &args.type_path).ok_or_else(|| {
-        eyre::eyre!(
-            "no definition matches `{}` — expected `bundle::schema::Name`",
-            args.type_path
-        )
-    })?;
+fn generate(args: &GenerateArgs) -> Result<ExitCode> {
+    let compiled = compile_bundle(None)?;
+    let ir = &compiled.ir;
+    let typ = sidex_fuzz::lookup_type(ir, &args.type_path).ok_or_eyre(format!(
+        "no definition matches `{}` — expected `bundle::schema::Name`",
+        args.type_path
+    ))?;
 
     let mut config = Config::default();
-    if let Some(d) = args.max_depth {
-        config.max_depth = d;
-    }
-    if let Some(c) = args.max_collection_len {
-        config.max_collection_len = c;
-    }
-    if let Some(s) = args.max_string_len {
-        config.max_string_len = s;
-    }
-
-    // A user-supplied seed reproduces a specific sample; otherwise we derive a
-    // fresh seed per sample from a CSPRNG so successive runs differ.
-    let mut seed_rng = match args.seed {
+    config.max_depth = args.max_depth.unwrap_or(config.max_depth);
+    config.max_collection_len = args.max_collection_len.unwrap_or(config.max_collection_len);
+    config.max_string_len = args.max_string_len.unwrap_or(config.max_string_len);
+    let mut rng = match args.seed {
         Some(seed) => ChaCha8Rng::seed_from_u64(seed),
         None => ChaCha8Rng::from_entropy(),
     };
 
-    let stdout = std::io::stdout();
-    let mut handle = stdout.lock();
+    let mut stdout = io::stdout().lock();
     for _ in 0..args.count {
-        let sample_seed = seed_rng.next_u64();
-        let mut source = Source::from_seed(sample_seed);
-        let value = sidex_fuzz::generate(&unit, &typ, &mut source, &config)
-            .map_err(|err| eyre::eyre!(format!("{err:?}")))?;
+        let mut source = Source::from_seed(rng.next_u64());
+        let value = compiled.run(|| sidex_fuzz::generate(ir, &typ, &mut source, &config))?;
         if args.pretty {
-            serde_json::to_writer_pretty(&mut handle, &value)?;
+            serde_json::to_writer_pretty(&mut stdout, &value)?;
         } else {
-            serde_json::to_writer(&mut handle, &value)?;
+            serde_json::to_writer(&mut stdout, &value)?;
         }
-        handle.write_all(b"\n")?;
+        writeln!(stdout)?;
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

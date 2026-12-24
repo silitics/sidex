@@ -23,22 +23,39 @@
 //! [`include_bundle!`]: https://docs.rs/sidex/latest/sidex/macro.include_bundle.html
 //! [`sidex_embedded::include_bundle!`]: https://docs.rs/sidex-embedded/latest/sidex_embedded/macro.include_bundle.html
 
+use std::env;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
 
-use sidex_core::transformer::Transformer;
+use sidex_core::Program;
+use sidex_core::bundle;
+use sidex_core::bundle::LoadError;
+use sidex_core::diagnostics::DiagnosticCtx;
+use sidex_core::ir;
+use sidex_gen::Generator as _;
+use sidex_gen::Job;
 use sidex_gen_rs::RustGenerator;
 use sidex_gen_rs_embedded::EmbeddedRustGenerator;
 
-mod utils;
-
 /// Starts the configuration of a [`Generator`].
+///
+/// # Panics
+///
+/// Panics if not called by a build script.
 pub fn configure() -> Generator {
-    Generator::new()
+    Generator {
+        output_path: cargo_dir("OUT_DIR").join("sidex-bundles"),
+        root_path: cargo_dir("CARGO_MANIFEST_DIR"),
+        emit_rerun_if_changed: true,
+        format_generated_code: true,
+        embedded: false,
+        bundles: Vec::new(),
+    }
 }
 
 /// Interface for generating Rust code from Sidex bundles.
@@ -48,29 +65,14 @@ pub struct Generator {
     output_path: PathBuf,
     /// The root path with respect to which bundle paths are resolved.
     root_path: PathBuf,
-    /// The `emit_rerun_if_changed` option.
     emit_rerun_if_changed: bool,
-    /// The `format_generated_code` option.
     format_generated_code: bool,
-    /// The `embedded` option.
     embedded: bool,
     /// The bundles for which to generate code.
     bundles: Vec<Bundle>,
 }
 
 impl Generator {
-    /// Constructs a new [`Generator`] with default settings.
-    fn new() -> Self {
-        Self {
-            output_path: utils::default_output_path(),
-            root_path: utils::default_root_path(),
-            emit_rerun_if_changed: true,
-            format_generated_code: true,
-            embedded: false,
-            bundles: Vec::new(),
-        }
-    }
-
     /// Sets the `emit_rerun_if_changed` option.
     ///
     /// If enabled, `cargo:rerun-if-changed=` directives will be emitted for all relevant
@@ -114,108 +116,85 @@ impl Generator {
     }
 
     /// Generates code for all bundles.
+    ///
+    /// Prints diagnostics to the standard error.
     pub fn generate(self) -> Result<(), Box<dyn Error>> {
-        std::fs::create_dir_all(&self.output_path)?;
-
-        let ctx = sidex_core::diagnostics::DiagnosticCtx::new();
-
-        let mut transformer = Transformer::new();
-
-        let loaded = ctx.exec(|| {
-            let bundle_indices = self
+        let ctx = DiagnosticCtx::new();
+        let mut program = Program::new();
+        let compiled = ctx.exec(|| {
+            let bundles = self
                 .bundles
                 .iter()
-                .map(|bundle| transformer.load_bundle_recursive(&self.root_path.join(&bundle.path)))
+                .map(|bundle| program.load_bundle(&self.root_path.join(&bundle.path)))
                 .collect::<Result<Vec<_>, _>>()?;
-            let root = bundle_indices
-                .first()
-                .copied()
-                .unwrap_or(sidex_core::ir::STD_BUNDLE_IDX);
-            let unit = transformer.transform(root);
-            Ok::<_, sidex_core::transformer::Error>((bundle_indices, unit))
+            let root = bundles.first().copied().unwrap_or(ir::STD_BUNDLE_IDX);
+            Ok::<_, LoadError>((bundles, program.compile(root)))
         });
         let report = ctx.report();
-        report.eprint(&transformer.sources)?;
-        let (bundle_indices, unit) = loaded?;
+        report.eprint(program.sources())?;
+        let (bundles, ir) = compiled?;
         if report.has_error() {
             return Err("the Sidex bundles have errors".into());
         }
 
-        for (bundle_idx, bundle) in bundle_indices.iter().zip(&self.bundles) {
-            let null = serde_json::Value::Null;
-            let bundle_path = self.root_path.join(&bundle.path);
-            let backend = if self.embedded {
-                "rust-embedded"
-            } else {
-                "rust"
-            };
-            let config = transformer
-                .get_bundle_manifest(*bundle_idx)
-                .backend
-                .get(backend)
-                .unwrap_or(&null);
-
-            let bundle_name = &transformer.get_bundle_manifest(*bundle_idx).metadata.name;
-
-            let output_path = self.output_path.join(bundle_name);
-
-            std::fs::create_dir_all(&output_path).unwrap();
-
-            let job = sidex_gen::Job {
-                unit: &unit,
-                bundle: *bundle_idx,
-                output: &output_path,
-                config,
-            };
-
-            let generated = if self.embedded {
-                sidex_gen::Generator::generate(&EmbeddedRustGenerator, job)
-            } else {
-                sidex_gen::Generator::generate(&RustGenerator::new(), job)
-            };
-            if let Err(diagnostic) = generated {
-                let ctx = sidex_core::diagnostics::DiagnosticCtx::new();
-                ctx.exec(|| diagnostic.emit());
-                ctx.report().eprint(&transformer.sources)?;
-                return Err(format!("failed to generate code for bundle `{bundle_name}`").into());
-            }
-
-            if self.format_generated_code {
-                let mod_rs = output_path.join("mod.rs");
-                match utils::run_rustfmt(&mod_rs) {
-                    Ok(status) if status.success() => {}
-                    Ok(status) => {
-                        println!(
-                            "cargo:warning=sidex-build-rs: rustfmt exited with status {status} \
-                             on {}; leaving generated code unformatted",
-                            mod_rs.display(),
-                        );
-                    }
-                    Err(err) => {
-                        println!(
-                            "cargo:warning=sidex-build-rs: failed to run rustfmt ({err}); \
-                             leaving generated code unformatted",
-                        );
-                    }
-                }
-            }
-
-            if self.emit_rerun_if_changed {
-                let schemas_dir = bundle_path.join("schemas");
-                for entry in fs::read_dir(&schemas_dir).unwrap() {
-                    let entry = entry.unwrap();
-
-                    utils::emit_rerun_if_changed(entry.path());
-                }
-                utils::emit_rerun_if_changed(&schemas_dir);
-                utils::emit_rerun_if_changed(bundle_path.join("sidex.toml"));
-            }
+        for bundle in bundles {
+            self.generate_bundle(&program, &ir, bundle)?;
         }
-
         if self.emit_rerun_if_changed {
-            utils::emit_rerun_if_changed("build.rs");
+            emit_rerun_if_changed(Path::new("build.rs"));
+            // This includes the dependencies.
+            for path in program
+                .bundles()
+                .iter()
+                .filter_map(|bundle| bundle.path.as_ref())
+            {
+                emit_rerun_if_changed(&path.join(bundle::MANIFEST_NAME));
+                emit_rerun_if_changed(&path.join(bundle::SCHEMAS_DIR));
+                for schema_path in bundle::schema_paths(path)? {
+                    emit_rerun_if_changed(&schema_path);
+                }
+            }
         }
+        Ok(())
+    }
 
+    fn generate_bundle(
+        &self,
+        program: &Program,
+        ir: &ir::Ir,
+        bundle: ir::BundleIdx,
+    ) -> Result<(), Box<dyn Error>> {
+        let manifest = &program[bundle].manifest;
+        let backend = if self.embedded {
+            "rust-embedded"
+        } else {
+            "rust"
+        };
+        let config = manifest.backend.get(backend).cloned().unwrap_or_default();
+        let output_path = self.output_path.join(&manifest.metadata.name);
+        fs::create_dir_all(&output_path)?;
+
+        let job = Job {
+            unit: ir,
+            bundle,
+            output: &output_path,
+            config: &config,
+        };
+        let generated = if self.embedded {
+            EmbeddedRustGenerator.generate(job)
+        } else {
+            RustGenerator::new().generate(job)
+        };
+        if let Err(diagnostic) = generated {
+            let ctx = DiagnosticCtx::new();
+            ctx.exec(|| diagnostic.emit());
+            ctx.report().eprint(program.sources())?;
+            let name = &manifest.metadata.name;
+            return Err(format!("failed to generate code for bundle `{name}`").into());
+        }
+        if self.format_generated_code {
+            run_rustfmt(&output_path.join("mod.rs"));
+        }
         Ok(())
     }
 }
@@ -225,27 +204,52 @@ pub struct Bundle {
     path: PathBuf,
 }
 
-impl Bundle {
-    /// Creates a new [`Bundle`] with the specified path.
-    pub(crate) fn new(path: PathBuf) -> Self {
-        Self { path }
-    }
-}
-
-/// Helper macro for implementing the [`From`] trait for [`Bundle`].
 macro_rules! impl_from_for_bundle {
-    ($from:ty) => {
-        impl From<$from> for Bundle {
-            fn from(value: $from) -> Self {
-                Bundle::new(value.into())
+    ($($from:ty),*) => {
+        $(
+            impl From<$from> for Bundle {
+                fn from(value: $from) -> Self {
+                    Self { path: value.into() }
+                }
             }
-        }
+        )*
     };
 }
 
-impl_from_for_bundle!(&str);
-impl_from_for_bundle!(String);
-impl_from_for_bundle!(&Path);
-impl_from_for_bundle!(PathBuf);
-impl_from_for_bundle!(&OsStr);
-impl_from_for_bundle!(OsString);
+impl_from_for_bundle!(&str, String, &Path, PathBuf, &OsStr, OsString);
+
+/// Returns the directory in an environment variable that Cargo sets for build scripts.
+fn cargo_dir(variable: &str) -> PathBuf {
+    let Some(dir) = env::var_os(variable) else {
+        panic!("Cargo should set the environment variable `{variable}`");
+    };
+    PathBuf::from(dir)
+}
+
+/// Formats a file in place or prints a warning if that fails.
+fn run_rustfmt(path: &Path) {
+    let status = Command::new("rustfmt")
+        .args(["--edition", "2024"])
+        .arg(path)
+        .status();
+    match status {
+        Ok(status) if status.success() => {}
+        Ok(status) => {
+            println!(
+                "cargo:warning=sidex-build-rs: rustfmt exited with status {status} on {}; \
+                 leaving generated code unformatted",
+                path.display(),
+            );
+        }
+        Err(error) => {
+            println!(
+                "cargo:warning=sidex-build-rs: failed to run rustfmt ({error}); \
+                 leaving generated code unformatted",
+            );
+        }
+    }
+}
+
+fn emit_rerun_if_changed(path: &Path) {
+    println!("cargo:rerun-if-changed={}", path.display());
+}

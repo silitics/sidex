@@ -22,5 +22,9 @@ sidex-attrs-api.workspace = true # PRIVATE
 sidex = { workspace = true, features = ["serde-1", "serde_json-1"] } # PUBLIC
 sidex-diagnostics.workspace = true # PUBLIC
 
+[dev-dependencies]
+sidex-testing.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true

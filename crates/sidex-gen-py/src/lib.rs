@@ -5,7 +5,7 @@
 //! types that the generated modules share. The bundle's [`Config`] determines
 //! how the generated code refers to other types.
 
-mod config;
+pub mod config;
 mod context;
 mod opaque;
 mod record;

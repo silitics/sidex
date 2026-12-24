@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
+use serde::Serialize;
 
 /// Configuration of the `rust-embedded` backend in `sidex.toml`.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Traits to derive for generated structs and enums, in addition to
@@ -25,7 +26,7 @@ pub struct Config {
 }
 
 /// Rust types replacing Sidex types.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TypesConfig {
     /// Rust type by fully qualified Sidex path, for instance,

@@ -1,13 +1,23 @@
 #![doc = include_str!("../README.md")]
 
+mod commands;
+mod compile;
+
+use std::process::ExitCode;
+
 use clap::Parser;
 use clap::Subcommand;
 
-pub mod commands;
-pub mod utils;
+use crate::commands::check;
+use crate::commands::fmt;
+use crate::commands::generate;
+use crate::commands::json;
+use crate::commands::new;
+use crate::commands::validate_ir;
+use crate::compile::ReportedErrors;
 
-/// Arguments of the CLI.
-#[derive(Parser, Debug)]
+/// The arguments of the CLI.
+#[derive(Debug, Parser)]
 #[clap(
     name = "sidex",
     version = env!("SIDEX_GIT_VERSION"),
@@ -17,51 +27,40 @@ pub mod utils;
         "For more information visit: https://oss.silitics.com/sidex/."
     ),
 )]
-pub struct Args {
-    /// The verbosity of the CLI.
-    // #[clap(global = true, long = "verbose", short = 'v', action = clap::ArgAction::Count)]
-    // pub verbosity: u8,
-    /// The CLI command.
+struct Args {
     #[clap(subcommand)]
-    pub command: Command,
+    command: Command,
 }
 
-/// CLI commands.
-#[derive(Subcommand, Debug)]
-pub enum Command {
-    /// Create a new definition.
-    New(commands::new::NewArgs),
-    /// Check the current definition for validity.
-    Check(commands::check::CheckArgs),
-    /// Format Sidex schemas.
-    Fmt(commands::fmt::FmtArgs),
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Create a new bundle.
+    New(new::NewArgs),
+    /// Check the current bundle for errors.
+    Check(check::CheckArgs),
+    /// Format schemas.
+    Fmt(fmt::FmtArgs),
     /// Generate code.
-    Generate(commands::generate::GenerateArgs),
-    /// JSON-format helpers (instance generation, validation).
-    Json(commands::json::JsonArgs),
+    Generate(generate::GenerateArgs),
+    /// Work with the JSON form of types.
+    Json(json::JsonArgs),
     /// Validate a Sidex IR JSON file.
-    ValidateIr(commands::validate_ir::ValidateIrArgs),
+    ValidateIr(validate_ir::ValidateIrArgs),
 }
 
-/// Entrypoint of the `sidex` executable.
-pub fn main() -> color_eyre::Result<()> {
+fn main() -> eyre::Result<ExitCode> {
     color_eyre::install()?;
 
-    let args = Args::parse();
-
-    let result = match &args.command {
-        Command::New(new_args) => commands::new::exec(new_args),
-        Command::Check(check_args) => commands::check::exec(check_args),
-        Command::Fmt(fmt_args) => commands::fmt::exec(fmt_args),
-        Command::Generate(generate_args) => commands::generate::exec(generate_args),
-        Command::Json(json_args) => commands::json::exec(json_args),
-        Command::ValidateIr(args) => commands::validate_ir::exec(args),
+    let result = match Args::parse().command {
+        Command::New(args) => new::run(&args),
+        Command::Check(args) => check::run(&args),
+        Command::Fmt(args) => fmt::run(&args),
+        Command::Generate(args) => generate::run(&args),
+        Command::Json(args) => json::run(&args),
+        Command::ValidateIr(args) => validate_ir::run(&args),
     };
-    // The diagnostics describing the errors have already been printed.
-    if let Err(error) = &result
-        && error.downcast_ref::<utils::ReportedErrors>().is_some()
-    {
-        std::process::exit(1);
+    match result {
+        Err(error) if error.is::<ReportedErrors>() => Ok(ExitCode::FAILURE),
+        result => result,
     }
-    result
 }

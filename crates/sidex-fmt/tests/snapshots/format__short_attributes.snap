@@ -1,0 +1,10 @@
+---
+source: crates/sidex-fmt/tests/format.rs
+expression: "format(\"\n#[json( rename_all=\\\"camelCase\\\" , )]\nrecord Foo {\n    #[json(rename=\\\"x\\\")] #[inline]\n    a: string,\n}\n\")"
+---
+#[json(rename_all = "camelCase")]
+record Foo {
+    #[json(rename = "x")]
+    #[inline]
+    a: string,
+}

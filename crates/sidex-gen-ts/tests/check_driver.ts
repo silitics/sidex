@@ -1,8 +1,8 @@
-import * as data from "./gen/data"
+import * as data from "./generated/data"
 import * as wire from "./json/data"
-import * as runtime from "./runtime/index"
-import { ValidationReport } from "./validate"
-import type { Checker } from "./runtime/index"
+import * as runtime from "./types/index"
+import { ValidationReport } from "./validate/index"
+import type { Checker } from "./types/index"
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)

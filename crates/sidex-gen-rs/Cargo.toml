@@ -9,8 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dev-dependencies]
-sidex-core.workspace = true
-sidex-diagnostics.workspace = true
+sidex-testing.workspace = true
 syn = { workspace = true, features = ["full"] }
 
 [dependencies]

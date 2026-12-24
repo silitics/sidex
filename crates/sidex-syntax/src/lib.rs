@@ -1,12 +1,43 @@
 #![doc = include_str!("../README.md")]
+//!
+//! [`parse`] turns the text of a schema into an [`ast::Schema`]. It reports errors as
+//! diagnostics to the active diagnostic context and recovers from them to report as
+//! many as possible. The tree of a schema with errors is incomplete.
+//!
+//! All positions count characters, not bytes.
 
 pub mod ast;
-pub mod cst;
-pub mod tokens;
-
-pub(crate) mod lexer;
+mod lexer;
 mod parser;
+pub mod tokens;
+mod trivia;
 
-pub use parser::Parsed;
-pub use parser::parse;
-pub use parser::parse_full;
+use sidex_ir as ir;
+
+pub use crate::trivia::Trivia;
+pub use crate::trivia::TriviaKind;
+
+/// Result of parsing a schema.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Parsed {
+    /// The syntax tree.
+    pub schema: ast::Schema,
+    /// The comments and blank lines, which are not part of the syntax tree, in the
+    /// order of the source.
+    pub trivia: Vec<Trivia>,
+}
+
+/// Parses the `text` of the source `src`.
+///
+/// # Panics
+///
+/// Panics if there is no active diagnostic context and the text contains an error.
+pub fn parse(src: ir::SourceIdx, text: &str) -> Parsed {
+    let lexed = lexer::lex(src, text);
+    let schema = parser::parse(src, lexed.tokens, lexed.end);
+    Parsed {
+        schema,
+        trivia: lexed.trivia,
+    }
+}

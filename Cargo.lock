@@ -1183,6 +1183,7 @@ dependencies = [
  "sidex-diagnostics",
  "sidex-gen",
  "sidex-ir",
+ "sidex-testing",
 ]
 
 [[package]]
@@ -1283,6 +1284,8 @@ dependencies = [
  "sidex-diagnostics",
  "sidex-ir",
  "sidex-syntax",
+ "sidex-testing",
+ "tempfile",
  "thiserror 1.0.69",
  "toml",
 ]
@@ -1307,10 +1310,10 @@ dependencies = [
  "serde_json",
  "sidex",
  "sidex-build-rs",
- "sidex-core",
  "sidex-embedded",
  "sidex-fuzz",
  "sidex-serde-tests",
+ "sidex-testing",
 ]
 
 [[package]]
@@ -1332,9 +1335,9 @@ dependencies = [
  "serde_json",
  "sidex",
  "sidex-attrs-json",
- "sidex-core",
  "sidex-diagnostics",
  "sidex-ir",
+ "sidex-testing",
 ]
 
 [[package]]
@@ -1365,9 +1368,8 @@ dependencies = [
  "sidex",
  "sidex-attrs-api",
  "sidex-attrs-json",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
+ "sidex-testing",
  "sidex-types-json-schema",
 ]
 
@@ -1381,10 +1383,8 @@ dependencies = [
  "sidex-attrs-json",
  "sidex-attrs-py",
  "sidex-codegen",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
- "tempfile",
+ "sidex-testing",
 ]
 
 [[package]]
@@ -1399,9 +1399,8 @@ dependencies = [
  "sidex-attrs-json",
  "sidex-attrs-rust",
  "sidex-attrs-validate",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
+ "sidex-testing",
  "sidex-validate-expr",
  "syn 2.0.98",
 ]
@@ -1416,9 +1415,8 @@ dependencies = [
  "sidex-attrs-api",
  "sidex-attrs-json",
  "sidex-attrs-rust",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
+ "sidex-testing",
  "syn 2.0.98",
 ]
 
@@ -1433,10 +1431,9 @@ dependencies = [
  "sidex-attrs-json",
  "sidex-attrs-validate",
  "sidex-codegen",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
  "sidex-serde-tests",
+ "sidex-testing",
  "sidex-validate-expr",
  "tempfile",
 ]
@@ -1464,6 +1461,17 @@ version = "0.6.2"
 dependencies = [
  "sidex-diagnostics",
  "sidex-ir",
+]
+
+[[package]]
+name = "sidex-testing"
+version = "0.6.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sidex-core",
+ "sidex-gen",
+ "tempfile",
 ]
 
 [[package]]

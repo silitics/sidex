@@ -12,8 +12,7 @@ homepage.workspace = true
 [dev-dependencies]
 sidex.workspace = true
 sidex-serde-tests.workspace = true
-sidex-core.workspace = true
-sidex-diagnostics.workspace = true
+sidex-testing.workspace = true
 tempfile.workspace = true
 
 [dependencies]

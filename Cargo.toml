@@ -44,7 +44,9 @@ sidex-syntax = { path = "crates/sidex-syntax", version = "=0.6.2" }
 sidex-types-json-schema = { path = "crates/sidex-types-json-schema", version = "=0.6.2" }
 sidex-types-openapi = { path = "crates/sidex-types-openapi", version = "=0.6.2" }
 
+# Internal crates for testing only. They are not published and have no version.
 sidex-serde-tests = { path = "crates/sidex-serde-tests" }
+sidex-testing = { path = "crates/sidex-testing" }
 
 # External crates.
 ariadne = "0.1"

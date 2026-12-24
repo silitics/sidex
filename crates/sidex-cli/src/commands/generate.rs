@@ -1,10 +1,16 @@
-//! The `gen` command.
+//! The command `generate`.
 
-use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::Parser;
+use clap::ValueEnum;
+use eyre::OptionExt;
+use eyre::Result;
+use serde_json::Value;
 use sidex_gen::Generator;
+use sidex_gen::Job;
 use sidex_gen_ir::IrGenerator;
 use sidex_gen_json_schema::JsonSchemaGenerator;
 use sidex_gen_py::PyGenerator;
@@ -12,136 +18,143 @@ use sidex_gen_rs::RustGenerator;
 use sidex_gen_rs_embedded::EmbeddedRustGenerator;
 use sidex_gen_ts::TsGenerator;
 
-use crate::utils::load_unit_and_bundle;
+use crate::compile::compile_bundle;
 
-#[derive(Parser, Debug)]
-pub struct GenerateArgs {
-    pub backend: String,
-    pub output: PathBuf,
+#[derive(Debug, Parser)]
+pub(crate) struct GenerateArgs {
+    /// Backend that generates the code.
+    #[clap(value_enum)]
+    backend: Backend,
+    /// Directory for the generated code.
+    output: PathBuf,
     /// Override a backend-config field without editing `sidex.toml`.
     ///
     /// Format: `key.path=value`, repeatable. The `key.path` is a dot-separated
     /// JSON path into the backend's configuration object; `value` is parsed as
-    /// JSON when possible, otherwise treated as a string. Examples:
+    /// JSON when possible, otherwise treated as a string. Example:
     ///
     ///   `--config-override opaque_lowering=json`
-    ///   `--config-override types.table.\\:\\:core\\:\\:builtins\\:\\:i64=u64`
     ///
     /// Paths use `\.` to escape dots inside a key segment.
     #[clap(long = "config-override", value_name = "KEY=VALUE")]
-    pub config_overrides: Vec<String>,
+    config_overrides: Vec<String>,
 }
 
-struct GeneratorRegistry {
-    registry: HashMap<String, Box<dyn Generator>>,
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Backend {
+    Rust,
+    RustEmbedded,
+    Ts,
+    Py,
+    JsonSchema,
+    Ir,
 }
 
-impl GeneratorRegistry {
-    pub fn new() -> Self {
-        let mut registry: HashMap<_, Box<dyn Generator>> = HashMap::new();
-        registry.insert("ir".to_owned(), Box::new(IrGenerator));
-        registry.insert("rust".to_owned(), Box::new(RustGenerator::new()));
-        registry.insert("rust-embedded".to_owned(), Box::new(EmbeddedRustGenerator));
-        registry.insert("ts".to_owned(), Box::new(TsGenerator::new()));
-        registry.insert("json-schema".to_owned(), Box::new(JsonSchemaGenerator));
-        registry.insert("py".to_owned(), Box::new(PyGenerator::new()));
-        Self { registry }
+impl Backend {
+    /// The name in the arguments and in the manifest.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Rust => "rust",
+            Self::RustEmbedded => "rust-embedded",
+            Self::Ts => "ts",
+            Self::Py => "py",
+            Self::JsonSchema => "json-schema",
+            Self::Ir => "ir",
+        }
+    }
+
+    fn generator(self) -> Box<dyn Generator> {
+        match self {
+            Self::Rust => Box::new(RustGenerator::new()),
+            Self::RustEmbedded => Box::new(EmbeddedRustGenerator),
+            Self::Ts => Box::new(TsGenerator::new()),
+            Self::Py => Box::new(PyGenerator::new()),
+            Self::JsonSchema => Box::new(JsonSchemaGenerator),
+            Self::Ir => Box::new(IrGenerator),
+        }
     }
 }
 
-pub fn exec(args: &GenerateArgs) -> eyre::Result<()> {
-    let (unit, bundle, transformer) = load_unit_and_bundle(None)?;
-
-    let null = serde_json::Value::Null;
-    let mut config = transformer
-        .get_bundle_manifest(bundle)
-        .backend
-        .get(&args.backend)
-        .unwrap_or(&null)
-        .clone();
-
-    for override_str in &args.config_overrides {
-        apply_config_override(&mut config, override_str)?;
+pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
+    let compiled = compile_bundle(None)?;
+    let manifest = &compiled.program[compiled.bundle].manifest;
+    let config = manifest.backend.get(args.backend.name());
+    let mut config = config.cloned().unwrap_or_default();
+    for config_override in &args.config_overrides {
+        apply_override(&mut config, config_override)?;
     }
 
-    let job = sidex_gen::Job {
-        unit: &unit,
-        bundle,
+    fs::create_dir_all(&args.output)?;
+    let job = Job {
+        unit: &compiled.ir,
+        bundle: compiled.bundle,
         output: &args.output,
         config: &config,
     };
-
-    std::fs::create_dir_all(&args.output)?;
-
-    GeneratorRegistry::new()
-        .registry
-        .get(&args.backend)
-        .unwrap()
-        .generate(job)
-        .map_err(|err| eyre::eyre!(format!("{err:?}")))?;
-
-    Ok(())
+    compiled.run(|| args.backend.generator().generate(job))?;
+    Ok(ExitCode::SUCCESS)
 }
 
-/// Apply one `key.path=value` override to the backend config in place.
+/// Applies an override `key.path=value` to `config`.
 ///
-/// The value is parsed as JSON when possible (booleans, numbers, arrays,
-/// objects, quoted strings); otherwise it's stored as a JSON string. Path
-/// segments are dot-separated; literal dots inside a segment can be escaped
-/// with `\.`.
-fn apply_config_override(config: &mut serde_json::Value, spec: &str) -> eyre::Result<()> {
-    let (key, value_str) = spec
-        .split_once('=')
-        .ok_or_else(|| eyre::eyre!("--config-override `{spec}` must be `key=value`"))?;
-    let segments = parse_path_segments(key);
-    if segments.is_empty() {
-        eyre::bail!("--config-override key cannot be empty (in `{spec}`)");
-    }
-
-    let value = serde_json::from_str(value_str)
-        .unwrap_or_else(|_| serde_json::Value::String(value_str.to_owned()));
-
-    if !config.is_object() {
-        *config = serde_json::Value::Object(Default::default());
-    }
-    let mut cursor = config;
-    for segment in &segments[..segments.len() - 1] {
-        let map = cursor.as_object_mut().ok_or_else(|| {
-            eyre::eyre!("--config-override `{spec}` traverses non-object at segment `{segment}`")
-        })?;
-        cursor = map
-            .entry(segment.clone())
-            .or_insert_with(|| serde_json::Value::Object(Default::default()));
-        if !cursor.is_object() {
-            *cursor = serde_json::Value::Object(Default::default());
+/// Creates the tables on the path that do not exist.
+fn apply_override(config: &mut Value, config_override: &str) -> Result<()> {
+    let (path, value) = config_override.split_once('=').ok_or_eyre(format!(
+        "--config-override `{config_override}` must be `key=value`"
+    ))?;
+    let value = serde_json::from_str(value).unwrap_or_else(|_| Value::from(value));
+    let mut target = config;
+    for key in split_path(path) {
+        if !target.is_object() {
+            *target = Value::Object(serde_json::Map::new());
         }
+        target = &mut target[key];
     }
-    let last = &segments[segments.len() - 1];
-    cursor
-        .as_object_mut()
-        .ok_or_else(|| eyre::eyre!("--config-override `{spec}` ends in a non-object container"))?
-        .insert(last.clone(), value);
+    *target = value;
     Ok(())
 }
 
-/// Split a dotted path, honoring `\.` as an escape for a literal dot.
-fn parse_path_segments(path: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
+/// Splits `path` at dots, except for escaped ones.
+fn split_path(path: &str) -> Vec<String> {
+    let mut keys = vec![String::new()];
     let mut chars = path.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => {
-                if let Some(next) = chars.next() {
-                    current.push(next);
-                }
+            '.' => keys.push(String::new()),
+            _ => {
+                let key = keys.last_mut().expect("there should be a current key");
+                key.extend(if c == '\\' { chars.next() } else { Some(c) });
             }
-            '.' => {
-                out.push(std::mem::take(&mut current));
-            }
-            _ => current.push(c),
         }
     }
-    out.push(current);
-    out
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names of the backends are the same in the arguments and in the manifest.
+    #[test]
+    fn backend_names() {
+        for backend in Backend::value_variants() {
+            let value = backend.to_possible_value().unwrap();
+            assert_eq!(value.get_name(), backend.name());
+        }
+    }
+
+    /// Overrides create missing tables, replace existing values, and support escaped
+    /// dots.
+    #[test]
+    fn overrides() {
+        let mut config = Value::Null;
+        for config_override in ["a.b=1", r"a.c\.d=text", r#"a.b=["x"]"#, "e=true"] {
+            apply_override(&mut config, config_override).unwrap();
+        }
+        assert_eq!(
+            config.to_string(),
+            r#"{"a":{"b":["x"],"c.d":"text"},"e":true}"#
+        );
+        assert!(apply_override(&mut config, "a").is_err());
+    }
 }

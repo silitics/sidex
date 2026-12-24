@@ -1,6 +1,3 @@
-use std::path::Path;
-
-use sidex_core::transformer::Transformer;
 use sidex_embedded_tests::generated as embedded;
 use sidex_serde_tests::generated as standard;
 
@@ -52,7 +49,7 @@ macro_rules! compare {
 
 #[test]
 fn test_random_values() {
-    let ir = load_bundle();
+    let ir = sidex_testing::compile_dir("../../tests/json").ir;
     let ir = &ir;
     compare!(
         ir,
@@ -228,14 +225,4 @@ fn test_random_values() {
         standard::builder::Defaults,
         embedded::builder::Defaults<'_>
     );
-}
-
-fn load_bundle() -> sidex_core::ir::Ir {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/json");
-    let ctx = sidex_core::diagnostics::DiagnosticCtx::new();
-    ctx.exec(|| {
-        let mut transformer = Transformer::new();
-        let bundle = transformer.load_bundle_recursive(&path).unwrap();
-        transformer.transform(bundle)
-    })
 }
