@@ -104,15 +104,15 @@ groups = ["device"]
 
 ## Built-in Types
 
-| Sidex type                         | Rust type                                         |
-| ---------------------------------- | ------------------------------------------------- |
-| `bool`, `f32`, `f64`, integers     | `bool`, `f32`, `f64`, integers; `idx` is `usize` |
-| `string`                           | `sidex_embedded::types::Str<'a>`                  |
-| `bytes`                            | `sidex_embedded::types::Bytes<'a>`                |
-| `[T]`                              | `sidex_embedded::types::Seq<'a, T>`               |
-| `[K: V]`                           | `sidex_embedded::types::Map<'a, K, V>`            |
-| `json`                             | `sidex_embedded::types::Json<'a>`                 |
-| `uuid`, `timestamp`, `date`        | `sidex_embedded::types::Uuid`, `Timestamp`, `Date` |
+| Sidex type                     | Rust type                                          |
+| ------------------------------ | -------------------------------------------------- |
+| `bool`, `f32`, `f64`, integers | `bool`, `f32`, `f64`, integers; `idx` is `usize`   |
+| `string`                       | `sidex_embedded::types::Str<'a>`                   |
+| `bytes`                        | `sidex_embedded::types::Bytes<'a>`                 |
+| `[T]`                          | `sidex_embedded::types::Seq<'a, T>`                |
+| `[K: V]`                       | `sidex_embedded::types::Map<'a, K, V>`             |
+| `json`                         | `sidex_embedded::types::Json<'a>`                  |
+| `uuid`, `timestamp`, `date`    | `sidex_embedded::types::Uuid`, `Timestamp`, `Date` |
 
 Keys of maps may be strings, integers, UUIDs, timestamps, dates, and wrappers of them. Maps keep entries with duplicate keys, and `Map::get` returns the value of the last one.
 

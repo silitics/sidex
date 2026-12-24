@@ -81,11 +81,11 @@ identity = "::identity_models"
 "::identity::ids::UserId" = "crate::UserId<'a>"
 ```
 
-| Key           | Default | Meaning                                                                      |
-| ------------- | ------- | ---------------------------------------------------------------------------- |
-| `derive`      | `[]`    | Native derives on generated types, in addition to `Clone` and `Copy`         |
-| `groups`      | `[]`    | Groups whose definitions to generate; all definitions if empty               |
-| `external`    | `{}`    | Bundle name to Rust module path                                              |
+| Key           | Default | Meaning                                                                       |
+| ------------- | ------- | ----------------------------------------------------------------------------- |
+| `derive`      | `[]`    | Native derives on generated types, in addition to `Clone` and `Copy`          |
+| `groups`      | `[]`    | Groups whose definitions to generate; all definitions if empty                |
+| `external`    | `{}`    | Bundle name to Rust module path                                               |
 | `types.table` | `{}`    | Fully qualified Sidex path to Rust type, with the lifetime `'a` if it borrows |
 
 See [Rust for Embedded Targets](/sidex/docs/generation/rust-embedded/) for the generated code and the requirements of mapped types.

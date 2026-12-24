@@ -7,7 +7,8 @@ pub mod attrs {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "Restriction on a `pub` visibility — `pub(crate)` or `pub(super)`.\n"]
     #[derive(Clone, Debug)]
@@ -60,7 +61,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for PubVis {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -82,7 +82,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for PubVis {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -130,7 +129,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -157,7 +155,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -228,7 +225,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for FieldAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -275,7 +271,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for FieldAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

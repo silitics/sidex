@@ -7,7 +7,8 @@ pub mod attrs {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "One validation rule attached to a field.\n\nSource form:\n\n```sidex\n#[validate({ 0 <= _ <= 100 })]\n#[validate({ 1 <= _.size }, message = \"Required.\")]\n#[validate({ matches(_, \"...\") }, message = \"...\", code = \"format:phone\")]\n```\n"]
     #[derive(Clone, Debug)]
@@ -30,7 +31,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for FieldRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -53,7 +53,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for FieldRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -110,7 +109,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RecordRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -133,7 +131,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RecordRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -190,7 +187,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for WrapperRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -213,7 +209,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for WrapperRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -270,7 +265,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpaqueRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -293,7 +287,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpaqueRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

@@ -216,7 +216,7 @@ Rust represents the fallback case as an enum case. Python generates a root model
 if (Event.isKnown(event)) {
   switch (event.type) {
     case "Created":
-      // ...
+    // ...
   }
 }
 ```

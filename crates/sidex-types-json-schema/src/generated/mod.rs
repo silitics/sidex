@@ -7,7 +7,8 @@ pub mod schema {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "A JSON schema.\n\nSee [JSON Schema 4.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-json-schema-documents).\n"]
     #[derive(Clone, Debug)]
@@ -28,7 +29,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for Schema {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -40,14 +40,17 @@ pub mod schema {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Bool(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Object(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Bool(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Object(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Schema {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -143,7 +146,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RootSchema {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -166,7 +168,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RootSchema {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -319,7 +320,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for SchemaObject {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -383,7 +383,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for SchemaObject {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -782,7 +781,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for Type {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -799,7 +797,7 @@ pub mod schema {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
+            match *self {
                 Self::Null => ::std::option::Option::None,
                 Self::Boolean => ::std::option::Option::None,
                 Self::Object => ::std::option::Option::None,
@@ -811,7 +809,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Type {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -909,7 +906,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl<T: ::sidex::Shaped + ::sidex::Encode> ::sidex::encode::VariantView for MaybeArray<T> {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -921,14 +917,17 @@ pub mod schema {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Single(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Array(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Single(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Array(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl<T: ::sidex::Shaped + ::sidex::Decode> ::sidex::Decode for MaybeArray<T> {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1048,7 +1047,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Metadata {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1095,7 +1093,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Metadata {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1308,7 +1305,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for SubschemaKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1360,7 +1356,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for SubschemaKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1608,7 +1603,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for NumberKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1645,7 +1639,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for NumberKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1814,7 +1807,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for StringKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1841,7 +1833,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for StringKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2021,7 +2012,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for ArrayKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2078,7 +2068,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ArrayKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2349,7 +2338,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for ObjectKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2406,7 +2394,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ObjectKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

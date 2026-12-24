@@ -7,7 +7,8 @@ pub mod openapi {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "A string that MAY use [CommonMark syntax](https://spec.commonmark.org/).\n"]
     #[derive(Clone, Debug)]
@@ -169,7 +170,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl<T: ::sidex::Shaped + ::sidex::Encode> ::sidex::encode::VariantView for MaybeRef<T> {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -181,16 +181,17 @@ pub mod openapi {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Reference(value) => {
+            match *self {
+                Self::Reference(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::Value(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+                Self::Value(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl<T: ::sidex::Shaped + ::sidex::Decode> ::sidex::Decode for MaybeRef<T> {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -305,7 +306,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpenApi {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -359,7 +359,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpenApi {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -662,7 +661,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Info {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -701,7 +699,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Info {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -912,7 +909,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Contact {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -939,7 +935,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Contact {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1068,7 +1063,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for License {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1091,7 +1085,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for License {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1222,7 +1215,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Server {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1245,7 +1237,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Server {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1371,7 +1362,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for ServerVariable {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1394,7 +1384,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ServerVariable {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1529,7 +1518,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Components {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1591,7 +1579,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Components {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2068,7 +2055,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for PathItem {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2145,7 +2131,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for PathItem {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2471,7 +2456,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Operation {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2543,7 +2527,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Operation {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2861,7 +2844,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for ExternalDocumentation {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2879,7 +2861,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ExternalDocumentation {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2999,7 +2980,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Parameter {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3068,7 +3048,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Parameter {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3426,7 +3405,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for ParameterLocation {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3440,7 +3418,7 @@ pub mod openapi {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
+            match *self {
                 Self::Query => ::std::option::Option::None,
                 Self::Header => ::std::option::Option::None,
                 Self::Path => ::std::option::Option::None,
@@ -3449,7 +3427,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ParameterLocation {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3510,7 +3487,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RequestBody {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3533,7 +3509,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RequestBody {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3659,7 +3634,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for MediaType {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3691,7 +3665,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for MediaType {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3857,7 +3830,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Encoding {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3894,7 +3866,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Encoding {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -4138,7 +4109,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Response {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -4166,7 +4136,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Response {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -4408,7 +4377,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Example {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -4440,7 +4408,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Example {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -4617,7 +4584,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Link {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -4659,7 +4625,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Link {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -4905,7 +4870,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Header {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -4972,7 +4936,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Header {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -5296,7 +5259,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Tag {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -5324,7 +5286,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Tag {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -5468,7 +5429,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Reference {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -5491,7 +5451,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Reference {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -5607,7 +5566,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Discriminator {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -5625,7 +5583,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Discriminator {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -5794,7 +5751,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for SecurityScheme {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -5842,7 +5798,6 @@ pub mod openapi {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for SecurityScheme {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

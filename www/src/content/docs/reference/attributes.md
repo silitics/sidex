@@ -8,13 +8,13 @@ Attributes precede the element they annotate. Use `#[...]` for definitions, fiel
 
 ## JSON
 
-| Target       | Arguments                                                              | Meaning                                                  |
-| ------------ | ---------------------------------------------------------------------- | -------------------------------------------------------- |
-| Opaque type  | `type = "..."`, `schema = "..."`                                       | JSON shape and optional JSON Schema reference            |
-| Record       | `rename_all = "..."`                                                   | Default field naming                                     |
-| Field        | `name = "..."`, `rename = "..."`, `alias("...")`, `inline`                             | Explicit name, naming convention, or inlined record      |
-| Variant      | `rename_all = "..."`, `tagged = ...`, `tag = "..."`, `content = "..."` | Case naming and tagging                                  |
-| Variant case | `name = "..."`, `rename = "..."`, `content = "..."`, `fallback`        | Case name, content field override, or fallback case      |
+| Target       | Arguments                                                              | Meaning                                             |
+| ------------ | ---------------------------------------------------------------------- | --------------------------------------------------- |
+| Opaque type  | `type = "..."`, `schema = "..."`                                       | JSON shape and optional JSON Schema reference       |
+| Record       | `rename_all = "..."`                                                   | Default field naming                                |
+| Field        | `name = "..."`, `rename = "..."`, `alias("...")`, `inline`             | Explicit name, naming convention, or inlined record |
+| Variant      | `rename_all = "..."`, `tagged = ...`, `tag = "..."`, `content = "..."` | Case naming and tagging                             |
+| Variant case | `name = "..."`, `rename = "..."`, `content = "..."`, `fallback`        | Case name, content field override, or fallback case |
 
 JSON shape names are `number`, `boolean`, `string`, `null`, `object`, `array`, and `any`. Combine them with `|`, as in `"string|null"`.
 

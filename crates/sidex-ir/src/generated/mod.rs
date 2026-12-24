@@ -7,7 +7,8 @@ pub mod ir {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "An arbitrary, schema-validated Sidex value.\n\nUsed by `typed_attrs` to carry the parsed result of a plugin's typed\nattribute schema in the JSON representation of the schema's types.\nProducers and consumers communicate through this representation, validated\nat IR build time against the plugin's Sidex schema.\n"]
     pub type Value = ::sidex::types::JsonValue;
@@ -275,7 +276,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for DefRef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -290,7 +290,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for DefRef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -394,7 +393,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Ir {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -411,7 +409,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Ir {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -546,7 +543,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Source {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -568,7 +564,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Source {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -661,7 +656,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Bundle {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -677,7 +671,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Bundle {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -820,7 +813,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Group {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -833,7 +825,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Group {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -938,7 +929,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Metadata {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -962,7 +952,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Metadata {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1116,7 +1105,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Ident {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1134,7 +1122,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Ident {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1221,7 +1208,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Docs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1234,7 +1220,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Docs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1309,7 +1294,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Schema {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1342,7 +1326,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Schema {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1577,7 +1560,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for ImportTarget {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1590,15 +1572,18 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Bundle(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Schema(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Def(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Bundle(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Schema(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Def(ref value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ImportTarget {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1654,7 +1639,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Def {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1683,7 +1667,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Def {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1915,7 +1898,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeVar {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1928,7 +1910,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeVar {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2028,7 +2009,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for DefKind {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2043,27 +2023,26 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::TypeAlias(value) => {
+            match *self {
+                Self::TypeAlias(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::OpaqueType(value) => {
+                Self::OpaqueType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::RecordType(value) => {
+                Self::RecordType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::VariantType(value) => {
+                Self::VariantType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::WrapperType(value) => {
+                Self::WrapperType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for DefKind {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2127,7 +2106,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeAliasDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2140,7 +2118,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeAliasDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2204,7 +2181,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpaqueTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2216,7 +2192,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpaqueTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2277,7 +2252,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RecordTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2290,7 +2264,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RecordTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2407,7 +2380,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Field {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2434,7 +2406,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Field {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2628,7 +2599,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for VariantTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2641,7 +2611,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for VariantTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2753,7 +2722,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Variant {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2783,7 +2751,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Variant {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2955,7 +2922,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for WrapperTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2968,7 +2934,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for WrapperTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3043,7 +3008,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Type {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3061,7 +3025,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Type {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3137,7 +3100,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for TypeKind {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3149,16 +3111,17 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::TypeVar(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Instance(value) => {
+            match *self {
+                Self::TypeVar(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Instance(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeKind {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3211,7 +3174,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeVarType {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3224,7 +3186,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeVarType {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3302,7 +3263,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for InstanceType {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3316,7 +3276,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for InstanceType {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3425,7 +3384,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Span {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3440,7 +3398,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Span {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3554,7 +3511,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Attr {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3572,7 +3528,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Attr {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3652,7 +3607,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for AttrKind {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3666,16 +3620,23 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Path(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::List(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Assign(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Value(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Path(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::List(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Assign(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Value(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrKind {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3734,7 +3695,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for AttrList {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3748,7 +3708,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrList {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3843,7 +3802,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for AttrAssign {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3857,7 +3815,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrAssign {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3947,7 +3904,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for AttrValue {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3962,17 +3918,26 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Bool(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Number(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::String(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Path(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Tokens(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Bool(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Number(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::String(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Path(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Tokens(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrValue {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -4022,7 +3987,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TokensValue {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -4040,7 +4004,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TokensValue {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
