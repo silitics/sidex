@@ -10,7 +10,7 @@
 
 mod generated;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::str::FromStr;
 
 pub use generated::attrs as raw;
@@ -27,7 +27,7 @@ const PLUGIN: &str = "rust";
 /// Pull the typed `rust` attributes off any IR node's `typed_attrs` map and
 /// deserialize them into the generated struct `T`. Returns `Ok(None)` if
 /// the node has no `rust` attrs.
-pub fn extract<T>(typed_attrs: &HashMap<String, JsonValue>) -> Result<Option<T>>
+pub fn extract<T>(typed_attrs: &BTreeMap<String, JsonValue>) -> Result<Option<T>>
 where
     T: sidex::Decode,
 {

@@ -1,6 +1,6 @@
 //! Various helper functions for dealing with bundles.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -22,16 +22,16 @@ pub struct Manifest {
     pub metadata: ir::Metadata,
     /// Dependencies of the schema.
     #[serde(default)]
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    dependencies: HashMap<String, Dependency>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    dependencies: BTreeMap<String, Dependency>,
     /// Groups declared by the bundle, keyed by name.
     #[serde(default, with = "sidex::serde")]
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    pub groups: HashMap<String, ir::Group>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub groups: BTreeMap<String, ir::Group>,
     /// Generator-specific configurations.
     #[serde(default)]
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    pub backend: HashMap<String, serde_json::Value>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub backend: BTreeMap<String, serde_json::Value>,
 }
 
 impl Manifest {
@@ -79,7 +79,7 @@ pub struct Dependency {
 #[derive(Debug, Clone)]
 pub struct BundleSource {
     pub manifest: Manifest,
-    pub schemas: HashMap<String, ir::SourceIdx>,
+    pub schemas: BTreeMap<String, ir::SourceIdx>,
     pub path: Option<PathBuf>,
 }
 
@@ -131,27 +131,23 @@ pub fn try_load_manifest(bundle_path: &Path) -> Result<Manifest, ManifestLoadErr
     )?)?)
 }
 
-/// Iterator over the schemas based on the provided manifest path.
-pub fn iter_schemas(
-    bundle_path: &Path,
-) -> std::io::Result<impl Iterator<Item = Result<PathBuf, std::io::Error>>> {
-    let schemas_dir = bundle_path.join(SCHEMAS_DIR);
-    let dir = std::fs::read_dir(&schemas_dir)?;
-    Ok(dir.into_iter().filter_map(|entry| {
-        entry
-            .and_then(|entry| {
-                let file_type = entry.file_type()?;
-                let file_name = entry.file_name();
-                Ok(
-                    if file_type.is_file()
-                        && file_name.to_string_lossy().ends_with(SCHEMA_EXTENSION)
-                    {
-                        Some(entry.path())
-                    } else {
-                        None
-                    },
-                )
-            })
-            .transpose()
-    }))
+/// Returns the paths of the bundle's schemas, sorted.
+///
+/// The order of directory entries is unspecified. Sorting them keeps the
+/// compiler's output and diagnostics reproducible.
+pub fn schema_paths(bundle_path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(bundle_path.join(SCHEMAS_DIR))? {
+        let entry = entry?;
+        if entry.file_type()?.is_file()
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(SCHEMA_EXTENSION)
+        {
+            paths.push(entry.path());
+        }
+    }
+    paths.sort();
+    Ok(paths)
 }

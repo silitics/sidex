@@ -13,7 +13,7 @@
 
 mod generated;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 pub use generated::attrs as raw;
 use sidex::types::JsonValue;
@@ -27,7 +27,7 @@ const PLUGIN: &str = "validate";
 
 /// Pull the typed `validate` rules off any IR node's `typed_attrs`. Returns
 /// an empty `Vec` when the node carries no `#[validate(...)]` attributes.
-fn extract_rules<R>(typed_attrs: &HashMap<String, JsonValue>) -> Result<Vec<R>>
+fn extract_rules<R>(typed_attrs: &BTreeMap<String, JsonValue>) -> Result<Vec<R>>
 where
     R: sidex::Decode,
 {

@@ -94,11 +94,7 @@ fn collect_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
         let cwd = std::env::current_dir()?;
         let bundle_path = bundle::try_locate_bundle(&cwd)?
             .ok_or_else(|| eyre::eyre!("no `.sidex` files passed and no bundle found"))?;
-        let mut out = Vec::new();
-        for entry in bundle::iter_schemas(&bundle_path)? {
-            out.push(entry?);
-        }
-        return Ok(out);
+        return Ok(bundle::schema_paths(&bundle_path)?);
     }
     let mut out = Vec::new();
     for path in paths {

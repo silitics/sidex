@@ -16,7 +16,7 @@ use sidex_ir as ir;
 /// deserialize them into the typed struct `T`. Returns `Ok(None)` if the
 /// node has no `py` attrs.
 pub fn extract<T>(
-    typed_attrs: &std::collections::HashMap<String, JsonValue>,
+    typed_attrs: &std::collections::BTreeMap<String, JsonValue>,
 ) -> Result<Option<T>, DecodeError>
 where
     T: sidex::Decode,

@@ -11,4 +11,4 @@ plugins = ["builder"]
 [backend.rust.types.table]
 "::core::builtins::string" = "::std::string::String"
 "::core::builtins::Sequence" = "::std::vec::Vec"
-"::core::builtins::Map" = "::std::collections::HashMap"
+"::core::builtins::Map" = "::std::collections::BTreeMap"

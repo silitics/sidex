@@ -10,8 +10,8 @@
 //! exchange. Membership stops at bundle boundaries because group declarations
 //! belong to a bundle.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::collections::HashMap;
 
 use serde::Deserialize;
 use sidex::formats::json;
@@ -89,7 +89,7 @@ fn report_undeclared_group(bundle: &ir::Bundle, def: &ir::Def, name: &str) {
 }
 
 /// Names of the groups assigned with `#[group(...)]`.
-fn assigned_groups(typed_attrs: &HashMap<String, JsonValue>) -> Vec<String> {
+fn assigned_groups(typed_attrs: &BTreeMap<String, JsonValue>) -> Vec<String> {
     typed_attrs
         .get(PLUGIN_GROUP)
         .and_then(|value| json::from_value::<Vec<raw::DefGroup>>(value).ok())

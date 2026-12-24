@@ -1,5 +1,6 @@
 //! Implementation of the transformation process from text sources to Sidex IR.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use thiserror::Error;
 use crate::builtins;
 use crate::bundle::BundleSource;
 use crate::bundle::Manifest;
-use crate::bundle::iter_schemas;
+use crate::bundle::schema_paths;
 use crate::bundle::{self};
 use crate::ir::{self};
 
@@ -154,8 +155,8 @@ impl<'t, 'm> Resolver<'t, 'm> {
     /// and def entries are remapped to their globally-allocated indices.
     /// `LookupEntry::Root` is dropped — it has no IR equivalent and the
     /// resolver only uses it as a transient sentinel.
-    fn snapshot_imports(&self) -> HashMap<String, ir::ImportTarget> {
-        let mut out = HashMap::with_capacity(self.table.len());
+    fn snapshot_imports(&self) -> BTreeMap<String, ir::ImportTarget> {
+        let mut out = BTreeMap::new();
         for (name, entry) in &self.table {
             let target = match entry {
                 LookupEntry::Bundle(bundle) => ir::ImportTarget::Bundle(*bundle),
@@ -797,9 +798,8 @@ impl Transformer {
                 }
             }
         } else {
-            let mut schemas = HashMap::new();
-            for schema_path in iter_schemas(&path)? {
-                let schema_path = schema_path?;
+            let mut schemas = BTreeMap::new();
+            for schema_path in schema_paths(&path)? {
                 let schema_name = schema_path
                     .file_stem()
                     .expect("Schema path should have a file stem.")
@@ -1016,7 +1016,7 @@ mod tests {
             .insert_bundle(BundleSource {
                 manifest,
                 path: None,
-                schemas: HashMap::from([("main".to_owned(), source_id)]),
+                schemas: BTreeMap::from([("main".to_owned(), source_id)]),
             })
             .unwrap();
         let ctx = DiagnosticCtx::new();

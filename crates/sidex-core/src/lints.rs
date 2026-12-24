@@ -4,7 +4,7 @@
 //! active diagnostic context. They are non-fatal — typically `Warning`
 //! severity — and do not stop further compilation.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 
 use sidex_diagnostics::Diagnostic;
@@ -58,8 +58,8 @@ pub fn lint_unused_imports(transformer: &Transformer, bundle: ir::BundleIdx) {
 /// the values are the rendered import paths of every unused import in that
 /// schema — exactly what [`sidex_fmt::FormatOptions::excluded_imports`]
 /// consumes.
-pub fn unused_imports_by_schema(findings: &[UnusedImport]) -> HashMap<String, HashSet<String>> {
-    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+pub fn unused_imports_by_schema(findings: &[UnusedImport]) -> BTreeMap<String, HashSet<String>> {
+    let mut out: BTreeMap<String, HashSet<String>> = BTreeMap::new();
     for f in findings {
         out.entry(f.schema.clone())
             .or_default()

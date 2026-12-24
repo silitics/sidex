@@ -12,7 +12,7 @@
 mod check;
 mod generated;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use sidex::types::JsonValue;
 use sidex_diagnostics::Diagnostic;
@@ -32,7 +32,7 @@ const PLUGIN: &str = "json";
 /// Pull the typed `json` attributes off any IR node's `typed_attrs` map and
 /// deserialize them into the generated struct `T`. Returns `Ok(None)` if the
 /// node has no `json` attrs.
-pub fn extract<T>(typed_attrs: &HashMap<String, JsonValue>) -> Result<Option<T>>
+pub fn extract<T>(typed_attrs: &BTreeMap<String, JsonValue>) -> Result<Option<T>>
 where
     T: sidex::Decode,
 {

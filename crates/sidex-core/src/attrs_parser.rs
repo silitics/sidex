@@ -14,7 +14,7 @@
 //! - Sequence-typed fields.
 //! - `#[attr(name = "...")]` / `#[attr(path)]` per-field knobs.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 use sidex_diagnostics::Diagnostic;
@@ -309,13 +309,13 @@ fn parse_node_attrs(
     ir: &ir::Ir,
     enclosing_schema: ir::SchemaIdx,
     markers: SchemaMarkers,
-) -> HashMap<String, sidex::types::JsonValue> {
+) -> BTreeMap<String, sidex::types::JsonValue> {
     if attrs.is_empty() {
-        return HashMap::new();
+        return BTreeMap::new();
     }
     // Group source attrs by their outer plugin id (the path of the outermost
     // List or Path attribute).
-    let mut by_plugin: HashMap<&str, Vec<&ir::Attr>> = HashMap::new();
+    let mut by_plugin: BTreeMap<&str, Vec<&ir::Attr>> = BTreeMap::new();
     for attr in attrs {
         let Some(plugin) = outer_plugin(attr) else {
             continue;
@@ -328,7 +328,7 @@ fn parse_node_attrs(
         by_plugin.entry(plugin).or_default().push(attr);
     }
 
-    let mut typed = HashMap::new();
+    let mut typed = BTreeMap::new();
     for (plugin, plugin_attrs) in by_plugin {
         let Some(entry) = registry.get_entry(plugin, target) else {
             // Unknown plugin for this target — leave raw attrs as the only
@@ -994,7 +994,7 @@ fn tokens_value_to_json(tokens: &ir::TokensValue) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
 
     use sidex_diagnostics::DiagnosticCtx;
 
@@ -1012,7 +1012,7 @@ mod tests {
     /// imports.
     fn build_ir_multi(sources: &[(&str, &str)]) -> ir::Ir {
         let mut transformer = Transformer::new();
-        let mut schemas: HashMap<String, ir::SourceIdx> = HashMap::new();
+        let mut schemas: BTreeMap<String, ir::SourceIdx> = BTreeMap::new();
         for (name, source) in sources {
             let source_id = transformer.insert_source((*source).to_owned(), None);
             schemas.insert((*name).to_owned(), source_id);

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::bundle::BundleSource;
 use crate::bundle::{self};
@@ -22,7 +22,7 @@ macro_rules! read_lib_file {
 
 macro_rules! lib_bundle_schemas {
     ($transformer:expr, $dir:literal, [ $($name:literal $(,)?)* ]) => {{
-        let mut schemas = HashMap::new();
+        let mut schemas = BTreeMap::new();
         $(
             let source_id = $transformer.insert_source(
                 read_lib_file!($dir, concat!("schemas/", $name, ".sidex")).to_owned(),
