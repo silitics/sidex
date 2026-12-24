@@ -47,6 +47,13 @@ def test_variants(names):
     assert round_trip(names.Event, value) == value
 
 
+def test_tag_with_record_fallback(names):
+    """The tag keeps its name if the fallback case has a field for it."""
+    adapter = pydantic.TypeAdapter(names.Status)
+    assert adapter.validate_python({"state": "Running"}).state == "Running"
+    assert adapter.validate_python({"state": "Paused"}).payload().state == "Paused"
+
+
 def test_opaque_types(names):
     """Opaque types without a declared type hold any JSON value."""
     assert round_trip(names.Anything, {"a": [None]}) == {"a": [None]}

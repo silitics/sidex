@@ -239,10 +239,11 @@ fn first_match(union: &str) -> String {
 /// The name of the attribute with the name of the case, which all models share.
 ///
 /// Models also accept attribute names as keys of JSON objects. So the attribute must not
-/// have the name of a key that belongs to a payload.
+/// have the name of a key that belongs to a payload. The model of the fallback case has
+/// no such attribute.
 fn tag_attr(ctx: &SchemaCtx, attrs: &JsonVariantTypeAttrs, cases: &[Case]) -> Result<String> {
     let mut payload_keys = BTreeSet::new();
-    for case in cases {
+    for case in cases.iter().filter(|case| !case.attrs.fallback) {
         if let Some((def, record)) = merged_record(ctx, attrs, case) {
             payload_keys.extend(json_keys(ctx.unit, def, record)?.into_iter().flatten());
         } else if case.def.typ.is_some() {

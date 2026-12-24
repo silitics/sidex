@@ -43,7 +43,7 @@ Python's `datetime` types only cover the years 1 to 9999, so models reject other
 
 Attributes have the field's name in `snake_case`, and JSON keys follow Sidex's naming rules, which default to camelCase. Constructors take attribute names, so models also accept them as keys when they read JSON.
 
-An attribute ends with `_` if its name is a keyword, already taken, used by the annotations of the class, or the JSON key of another field. For example, the field `list` becomes `list_`, and its JSON key stays `list`.
+An attribute ends with `_` if its name is a keyword, already taken, used by the annotations in its module, or the JSON key of another field. For example, the field `list` becomes `list_`, and its JSON key stays `list`.
 
 ## Inline Fields
 

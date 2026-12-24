@@ -29,6 +29,17 @@ record Created {
     payload: string,
 }
 
+#[json(tag = "state")]
+variant Status {
+    Running,
+    #[json(fallback)]
+    Other: OtherStatus,
+}
+
+record OtherStatus {
+    state: string,
+}
+
 variant Never {}
 
 opaque Anything
