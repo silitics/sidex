@@ -23,9 +23,9 @@ record User {
 }
 ```
 
-This record uses snake_case JSON keys, overrides one key to `name`, and places a size rule on `username`. The rule produces runtime validation only when a supported validation plugin is enabled.
+This record uses snake_case JSON keys, overrides one key to `name`, and places a size rule on `username`. Generated Rust types carry the rule. TypeScript checks it if the [`validate` plugin](/sidex/docs/guides/validation/#enable-the-generators) is enabled.
 
-Schema-level attributes use `#![...]`:
+Schema-level attributes use `#![...]` between the schema documentation and the first import or definition:
 
 ```sidex
 #![unstable(note = "This schema is being revised.")]

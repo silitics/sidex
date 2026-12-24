@@ -146,3 +146,10 @@ record Node {
 ```
 
 This makes the Rust type finite in size without changing its JSON representation.
+
+Aliases and wrappers cannot stand for themselves, and a generic definition cannot use itself with ever larger arguments:
+
+```text
+alias Loop: Loop                              // error
+record Nested<T> { next?: Nested<[T]> }       // error
+```

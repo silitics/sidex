@@ -52,6 +52,8 @@ record Project {
 
 Imports without a leading `::` are relative to the current bundle. Group imports share a prefix; `import users::*` imports all definitions from a schema. Prefer explicit names when they make dependencies easier to see.
 
+Names must be unique within a schema. If an import has the name of a definition in the schema, the name refers to the definition.
+
 ## Depend on Another Bundle
 
 Add a path dependency relative to the bundle directory:

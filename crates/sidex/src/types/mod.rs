@@ -96,8 +96,8 @@ macro_rules! impl_converted_scalar {
 ///
 /// The shape of the type is opaque, with a path made of the module path and the
 /// name of the type. In JSON, values are strings.
-///
-/// ```
+#[cfg_attr(feature = "json", doc = "```")]
+#[cfg_attr(not(feature = "json"), doc = "```ignore")]
 /// use std::fmt;
 /// use std::str::FromStr;
 ///
@@ -129,12 +129,12 @@ macro_rules! impl_converted_scalar {
 /// assert_eq!(text, r#""1.2""#);
 /// assert_eq!(sidex::formats::json::from_str::<Version>(&text).unwrap(), Version(1, 2));
 /// ```
-///
+/// 
 /// If [`Display`] does not produce the text representation, for instance,
 /// because it redacts secrets, pass a closure producing the text as the second
 /// argument:
-///
-/// ```
+#[cfg_attr(feature = "json", doc = "```")]
+#[cfg_attr(not(feature = "json"), doc = "```ignore")]
 /// # use std::fmt;
 /// # use std::str::FromStr;
 /// /// Secret token.
@@ -165,7 +165,7 @@ macro_rules! impl_converted_scalar {
 /// let text = sidex::formats::json::to_string(&Token("secret".to_owned())).unwrap();
 /// assert_eq!(text, r#""secret""#);
 /// ```
-///
+/// 
 /// [`Shaped`]: crate::Shaped
 /// [`Encode`]: crate::Encode
 /// [`Decode`]: crate::Decode

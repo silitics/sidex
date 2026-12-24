@@ -12,7 +12,8 @@
 //!
 //! Deserialization uses the shape of a type as a hint for the deserializer,
 //! so that formats representing everything as strings, like query strings, can
-//! parse scalars. Variants and opaque types require self-describing formats.
+//! parse booleans and integers. Variants, opaque types, and floats, which can also be
+//! strings, require self-describing formats.
 
 use std::hash::Hash;
 

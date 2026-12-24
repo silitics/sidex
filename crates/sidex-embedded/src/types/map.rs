@@ -160,15 +160,11 @@ impl<'a, K: MapKey<'a>, V: Decode<'a>> Decode<'a> for Map<'a, K, V> {
         let start = reader.value_start();
         let mut object = reader.object()?;
         let mut len = 0;
-        loop {
-            let key_reader = reader.clone();
-            let Some(key) = object.next_key(reader)? else {
-                break;
-            };
+        while let Some(key) = object.next_key(reader)? {
             if reader.is_trusted() {
                 reader.skip()?;
             } else {
-                K::decode_key(key).map_err(|kind| key_reader.error(kind))?;
+                K::decode_key(key).map_err(|kind| object.key_error(kind))?;
                 V::decode(reader)?;
             }
             len += 1;

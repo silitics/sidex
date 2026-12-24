@@ -171,6 +171,13 @@ fn iterators_are_fused() {
     assert_eq!([entries.next(), entries.next()], [None, None]);
 }
 
+/// Errors of map keys have the position of the key.
+#[test]
+fn map_key_errors() {
+    let error = json::from_slice::<Map<'_, u8, bool>>(br#"{"1":true, "x":true}"#).unwrap_err();
+    assert_eq!(error.offset(), 11);
+}
+
 /// Finite numbers do not become infinite 32-bit floats.
 #[test]
 fn f32_range() {

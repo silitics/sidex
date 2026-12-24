@@ -154,7 +154,7 @@ Internal tagging is the default, using `tag` as the tag key. Case names retain t
 | `Named: "home"` | `{"tag":"Named","content":"home"}`  |
 | `Coordinates`   | `{"tag":"Coordinates","x":1,"y":2}` |
 
-Internal tagging merges a record payload's fields into the outer object. Nonrecord payloads use a content field.
+Internal tagging merges a record payload's fields into the outer object. Nonrecord payloads use a content field. A wrapper is not a record, even if it wraps one, but an alias of a record is.
 
 For a consistent payload field, choose adjacent tagging:
 

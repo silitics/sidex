@@ -146,7 +146,7 @@ impl<'a> Reader<'a> {
     pub fn object(&mut self) -> Result<Object, DecodeError> {
         self.expect(Kind::Object, "a map")?;
         self.enter()?;
-        Ok(Object { first: true })
+        Ok(Object::new())
     }
 
     /// Starts reading an array.
@@ -160,9 +160,14 @@ impl<'a> Reader<'a> {
 
     /// Reads any value and returns its text.
     pub fn skip(&mut self) -> Result<&'a str, DecodeError> {
-        let kind = self.peek()?;
+        self.skip_whitespace();
         let start = self.pos;
-        match kind {
+        self.skip_value()?;
+        Ok(self.text(start))
+    }
+
+    fn skip_value(&mut self) -> Result<(), DecodeError> {
+        match self.peek()? {
             Kind::Null => self.literal(b"null")?,
             Kind::Bool => {
                 self.lex_bool()?;
@@ -177,18 +182,18 @@ impl<'a> Reader<'a> {
                 self.enter()?;
                 let mut array = Array { first: true };
                 while array.next(self)? {
-                    self.skip()?;
+                    self.skip_value()?;
                 }
             }
             Kind::Object => {
                 self.enter()?;
-                let mut object = Object { first: true };
+                let mut object = Object::new();
                 while object.next_key(self)?.is_some() {
-                    self.skip()?;
+                    self.skip_value()?;
                 }
             }
         }
-        Ok(self.text(start))
+        Ok(())
     }
 
     /// Checks that only whitespace follows.
@@ -348,9 +353,23 @@ impl<'a> Reader<'a> {
 #[derive(Debug)]
 pub struct Object {
     first: bool,
+    /// Position of the last key.
+    key_start: usize,
 }
 
 impl Object {
+    fn new() -> Self {
+        Self {
+            first: true,
+            key_start: 0,
+        }
+    }
+
+    /// Creates an error at the start of the last key.
+    pub fn key_error(&self, kind: DecodeErrorKind) -> DecodeError {
+        DecodeError::new(kind, self.key_start)
+    }
+
     /// Reads the key of the next entry, or returns `None` at the end of the
     /// object.
     pub fn next_key<'a>(
@@ -370,6 +389,7 @@ impl Object {
         if reader.input.get(reader.pos) != Some(&b'"') {
             return Err(reader.syntax_error());
         }
+        self.key_start = reader.pos;
         let key = reader.lex_string()?;
         reader.skip_whitespace();
         if !reader.eat(b':') {
