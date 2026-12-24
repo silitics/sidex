@@ -28,3 +28,13 @@ record Limits {
     min_value: i64,
     max_value: i64,
 }
+
+#[validate({ _.min_value <= _.max_value })]
+wrapper Bounds: Interval
+
+#[validate({ _.min_value <= _.max_value })]
+record Interval {
+    #[json(name = "min-value")]
+    min_value: i64,
+    max_value: i64,
+}

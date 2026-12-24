@@ -44,6 +44,8 @@ fn validators_report_violations() {
         ("limits with a large size", vec![["maxSize", "max"]]),
         ("limits with a forbidden ratio", vec![["ratio", "ne"]]),
         ("limits in the wrong order", vec![["", "invalid"]]),
+        ("interval in the wrong order", vec![["", "invalid"]]),
+        ("wrapped interval in the wrong order", vec![["", "invalid"]]),
     ];
     assert_eq!(violations, BTreeMap::from(expected));
 }

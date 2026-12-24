@@ -68,4 +68,14 @@ record(
   } as unknown as data.Limits),
 )
 
+const interval = { "min-value": "10", maxValue: 9 } as unknown
+record(
+  "interval in the wrong order",
+  data.Interval.validate(interval as data.Interval),
+)
+record(
+  "wrapped interval in the wrong order",
+  data.Bounds.validate(interval as data.Bounds),
+)
+
 console.log(JSON.stringify(violations))

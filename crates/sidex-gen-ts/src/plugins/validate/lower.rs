@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use sidex_attrs_json::field_attrs;
+use sidex_attrs_json::record_type_attrs;
 use sidex_attrs_validate::Rule;
 use sidex_codegen::Code;
 use sidex_codegen::quote;
@@ -52,23 +54,45 @@ pub struct Field {
 
 impl ValueKind {
     /// Determines the kind of values of the type `typ`.
-    pub fn of(unit: &ir::Ir, typ: &ir::Type) -> Self {
-        let Some(def) = unit.type_def(typ) else {
-            return Self::Other;
+    pub fn of(unit: &ir::Ir, typ: &ir::Type) -> Result<Self> {
+        let Some(def) = unwrapped_def(unit, typ) else {
+            return Ok(Self::Other);
         };
-        match unit.builtin(def) {
-            Some(ir::Builtin::String) => return Self::String,
-            Some(ir::Builtin::Bytes) => return Self::Bytes,
-            Some(ir::Builtin::Sequence) => return Self::Sequence,
-            Some(ir::Builtin::Map) => return Self::Map,
-            Some(builtin) if builtin.is_number() => return Self::Number,
-            _ => {}
+        if let ir::DefKind::RecordType(record) = &def.kind {
+            return Self::record(unit, def, record);
         }
-        match &def.kind {
-            ir::DefKind::RecordType(_) => Self::Record(Fields::new()),
-            ir::DefKind::WrapperType(wrapper) => Self::of(unit, &wrapper.wrapped),
+        Ok(match unit.builtin(def) {
+            Some(ir::Builtin::String) => Self::String,
+            Some(ir::Builtin::Bytes) => Self::Bytes,
+            Some(ir::Builtin::Sequence) => Self::Sequence,
+            Some(ir::Builtin::Map) => Self::Map,
+            Some(builtin) if builtin.is_number() => Self::Number,
             _ => Self::Other,
-        }
+        })
+    }
+
+    /// The kind of values of the record type `def`.
+    pub fn record(unit: &ir::Ir, def: &ir::Def, record: &ir::RecordTypeDef) -> Result<Self> {
+        let attrs = record_type_attrs(def)?;
+        let fields = record.fields.iter().map(|field| {
+            let builtin = unwrapped_def(unit, &field.typ).and_then(|def| unit.builtin(def));
+            let field_kind = Field {
+                json_name: attrs.field_name(field, &field_attrs(field)?),
+                is_number: builtin.is_some_and(ir::Builtin::is_number),
+            };
+            Ok((field.name.as_str().to_owned(), field_kind))
+        });
+        Ok(Self::Record(fields.collect::<Result<_>>()?))
+    }
+}
+
+/// The definition of `typ` after resolving aliases and wrappers, or `None` if `typ` is a
+/// type variable.
+fn unwrapped_def<'ir>(unit: &'ir ir::Ir, typ: &ir::Type) -> Option<&'ir ir::Def> {
+    let def = unit.type_def(typ)?;
+    match &def.kind {
+        ir::DefKind::WrapperType(wrapper) => unwrapped_def(unit, &wrapper.wrapped),
+        _ => Some(def),
     }
 }
 
@@ -301,7 +325,7 @@ impl Subject<'_> {
         };
         let json_name = field.map_or(name, |field| &field.json_name);
         (
-            format!("({} as any).{json_name}", self.value),
+            format!("({} as any)[{}]", self.value, string_literal(json_name)),
             field.is_some_and(|field| field.is_number),
         )
     }

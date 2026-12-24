@@ -20,8 +20,6 @@ use sidex_codegen::quote;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
-use self::lower::Field;
-use self::lower::Fields;
 use self::lower::Subject;
 use self::lower::ValueKind;
 use self::lower::lower_rules;
@@ -61,26 +59,15 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
     let unit = ctx.bundle_ctx.unit;
     let vars = type_params(def);
     let attrs = record_type_attrs(def)?;
-    let mut fields = Fields::new();
     let mut field_steps = Vec::new();
     let mut field_validators = Vec::new();
     for field in &record.fields {
-        let json_name = attrs.field_name(field, &field_attrs(field)?);
-        let kind = ValueKind::of(unit, &field.typ);
-        let key = string_literal(&json_name);
-        let is_number = matches!(kind, ValueKind::Number);
-        fields.insert(
-            field.name.as_str().to_owned(),
-            Field {
-                json_name,
-                is_number,
-            },
-        );
-
         let rules = rules(&field.typed_attrs)?;
         if rules.is_empty() {
             continue;
         }
+        let key = string_literal(&attrs.field_name(field, &field_attrs(field)?));
+        let kind = ValueKind::of(unit, &field.typ)?;
         let value_type = ctx.resolve_type(def, &field.typ);
         let value_steps = lower_rules(
             &rules,
@@ -134,7 +121,7 @@ fn record_members(ctx: &SchemaCtx, def: &ir::Def, record: &ir::RecordTypeDef) ->
         &Subject {
             value: "__instance",
             path: "__path",
-            kind: &ValueKind::Record(fields),
+            kind: &ValueKind::record(unit, def, record)?,
         },
     )?;
     let name = def.name.as_str();
@@ -164,7 +151,7 @@ fn wrapper_members(ctx: &SchemaCtx, def: &ir::Def, wrapper: &ir::WrapperTypeDef)
         &Subject {
             value: "__value",
             path: "__path",
-            kind: &ValueKind::of(ctx.bundle_ctx.unit, &wrapper.wrapped),
+            kind: &ValueKind::of(ctx.bundle_ctx.unit, &wrapper.wrapped)?,
         },
     )?;
     let name = def.name.as_str();
