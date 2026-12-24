@@ -29,6 +29,7 @@ use std::collections::BTreeSet;
 use proc_macro2::TokenStream;
 use quote::quote;
 use sidex_attrs_rust::rust_ident;
+use sidex_attrs_rust::rustdoc_text;
 use sidex_gen::Generator;
 use sidex_gen::Job;
 use sidex_gen::diagnostics::Diagnostic;
@@ -91,7 +92,7 @@ impl EmbeddedRustGenerator {
                 continue;
             }
             let ident = rust_ident(&schema.name)?;
-            let docs = schema.docs.as_deref().unwrap_or_default();
+            let docs = rustdoc_text(schema.docs.as_deref().unwrap_or_default());
             modules.push(quote! {
                 pub mod #ident {
                     #![doc = #docs]

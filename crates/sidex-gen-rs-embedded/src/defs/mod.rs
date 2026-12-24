@@ -18,6 +18,7 @@ use sidex_attrs_api::render_group_prelude;
 use sidex_attrs_api::stability_of;
 use sidex_attrs_rust::deprecated_attr;
 use sidex_attrs_rust::rust_ident;
+use sidex_attrs_rust::rustdoc_text;
 use sidex_gen::diagnostics::Diagnostic;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
@@ -111,7 +112,7 @@ fn docs(stability: &Stability, groups: &str, docs: Option<&ir::Docs>) -> TokenSt
     let docs = format!(
         "{}{groups}{}",
         render_doc_prelude(stability),
-        docs.map(|docs| docs.as_str()).unwrap_or_default()
+        rustdoc_text(docs.map(|docs| docs.as_str()).unwrap_or_default())
     );
     if docs.is_empty() {
         return TokenStream::new();

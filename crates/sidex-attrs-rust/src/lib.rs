@@ -3,8 +3,9 @@
 //! The attributes are defined in [`lib/rust/schemas/attrs.sidex`](https://github.com/silitics/sidex/blob/main/crates/sidex-core/lib/rust/schemas/attrs.sidex).
 //! The Rust generators read them with [`type_attrs`] and [`field_attrs`], which
 //! parse Rust syntax in the arguments into tokens. The generators also share
-//! [`rust_ident`] and [`deprecated_attr`] for emitting code.
+//! [`rust_ident`], [`deprecated_attr`], and [`rustdoc_text`] for emitting code.
 
+mod docs;
 mod generated;
 mod syntax;
 
@@ -15,6 +16,7 @@ use sidex_diagnostics::Diagnostic;
 use sidex_diagnostics::Result;
 use sidex_ir as ir;
 
+pub use crate::docs::rustdoc_text;
 pub use crate::generated::attrs as raw;
 pub use crate::syntax::deprecated_attr;
 pub use crate::syntax::rust_ident;

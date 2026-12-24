@@ -102,4 +102,4 @@ record Profile {
 }
 ```
 
-`//!` comments document a schema. `///` comments document the next definition, field, or variant case. Ordinary `//` comments stay in the source and do not become generated documentation.
+`//!` comments document a schema. `///` comments document the next definition, field, or variant case. Ordinary `//` comments stay in the source and do not become generated documentation. The Rust generators mark code blocks without a language as `text`, so Rustdoc does not compile them as tests.

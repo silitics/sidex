@@ -14,6 +14,7 @@ use sidex_attrs_json::types::JsonType;
 use sidex_attrs_rust as rust_attrs;
 use sidex_attrs_rust::deprecated_attr;
 use sidex_attrs_rust::rust_ident;
+use sidex_attrs_rust::rustdoc_text;
 use sidex_gen::diagnostics::Diagnostic;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
@@ -92,7 +93,7 @@ pub(crate) fn lower_def<'ir>(ctx: &SchemaCtx, def: &'ir ir::Def) -> Result<RsTyp
             "{}{}{}",
             render_doc_prelude(&stability),
             render_group_prelude(ctx.bundle_ctx.unit, def),
-            def.docs.as_deref().unwrap_or_default()
+            rustdoc_text(def.docs.as_deref().unwrap_or_default())
         ),
         stability,
         attrs: quote! {
@@ -177,7 +178,8 @@ fn lower_variant<'ir>(
 
 /// Documentation of a field or case.
 fn docs(stability: &Stability, docs: Option<&ir::Docs>) -> String {
-    render_doc_prelude(stability) + docs.map(|docs| docs.as_str()).unwrap_or_default()
+    render_doc_prelude(stability)
+        + &rustdoc_text(docs.map(|docs| docs.as_str()).unwrap_or_default())
 }
 
 /// Generates the Rust type for the JSON types that the opaque type `def`

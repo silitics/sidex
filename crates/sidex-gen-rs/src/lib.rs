@@ -20,6 +20,7 @@ use std::sync::Arc;
 use proc_macro2::TokenStream;
 use quote::quote;
 use sidex_attrs_rust::rust_ident;
+use sidex_attrs_rust::rustdoc_text;
 use sidex_gen::Generator;
 use sidex_gen::Job;
 use sidex_gen::diagnostics::Diagnostic;
@@ -112,7 +113,7 @@ impl Generator for RustGenerator {
 /// Generates the module of a schema.
 fn generate_schema(ctx: &SchemaCtx, plugins: &[Arc<dyn Plugin + Sync>]) -> Result<TokenStream> {
     let name = rust_ident(&ctx.schema.name)?;
-    let docs = ctx.schema.docs.as_deref().unwrap_or_default();
+    let docs = rustdoc_text(ctx.schema.docs.as_deref().unwrap_or_default());
     let preamble = collect(plugins, |plugin| plugin.visit_schema(ctx))?;
     let defs = ctx
         .bundle_ctx
