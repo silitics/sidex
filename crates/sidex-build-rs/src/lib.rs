@@ -28,6 +28,7 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -117,7 +118,8 @@ impl Generator {
 
     /// Generates code for all bundles.
     ///
-    /// Prints diagnostics to the standard error.
+    /// Prints errors to the standard error output, and warnings as warnings of Cargo
+    /// because Cargo hides the output of successful build scripts.
     pub fn generate(self) -> Result<(), Box<dyn Error>> {
         let ctx = DiagnosticCtx::new();
         let mut program = Program::new();
@@ -130,10 +132,9 @@ impl Generator {
             let root = bundles.first().copied().unwrap_or(ir::STD_BUNDLE_IDX);
             Ok::<_, LoadError>((bundles, program.compile(root)))
         });
-        let report = ctx.report();
-        report.eprint(program.sources())?;
+        let has_errors = print_diagnostics(ctx, program.sources())?;
         let (bundles, ir) = compiled?;
-        if report.has_error() {
+        if has_errors {
             return Err("the Sidex bundles have errors".into());
         }
 
@@ -180,15 +181,18 @@ impl Generator {
             output: &output_path,
             config: &config,
         };
-        let generated = if self.embedded {
-            EmbeddedRustGenerator.generate(job)
-        } else {
-            RustGenerator::new().generate(job)
-        };
-        if let Err(diagnostic) = generated {
-            let ctx = DiagnosticCtx::new();
-            ctx.exec(|| diagnostic.emit());
-            ctx.report().eprint(program.sources())?;
+        let ctx = DiagnosticCtx::new();
+        ctx.exec(|| {
+            let generated = if self.embedded {
+                EmbeddedRustGenerator.generate(job)
+            } else {
+                RustGenerator::new().generate(job)
+            };
+            if let Err(diagnostic) = generated {
+                diagnostic.emit();
+            }
+        });
+        if print_diagnostics(ctx, program.sources())? {
             let name = &manifest.metadata.name;
             return Err(format!("failed to generate code for bundle `{name}`").into());
         }
@@ -224,6 +228,32 @@ fn cargo_dir(variable: &str) -> PathBuf {
         panic!("Cargo should set the environment variable `{variable}`");
     };
     PathBuf::from(dir)
+}
+
+/// Prints the diagnostics in `ctx`, which refer to `sources`.
+///
+/// Returns whether there are any errors.
+fn print_diagnostics(ctx: DiagnosticCtx, sources: &[ir::Source]) -> io::Result<bool> {
+    let report = ctx.report();
+    if report.has_error() {
+        report.eprint(sources)?;
+        return Ok(true);
+    }
+    for diagnostic in report.diagnostics() {
+        let location = diagnostic.span().and_then(|span| {
+            let source = &sources[span.src.idx()];
+            let before = source.text.as_ref()?.chars().take(span.start);
+            let line = before.filter(|c| *c == '\n').count() + 1;
+            Some(format!("{}:{line}: ", source.origin.as_ref()?))
+        });
+        println!(
+            "cargo:warning={}{}",
+            location.unwrap_or_default(),
+            // A line break would end the warning.
+            diagnostic.message().replace('\n', " ")
+        );
+    }
+    Ok(false)
 }
 
 /// Formats a file in place or prints a warning if that fails.

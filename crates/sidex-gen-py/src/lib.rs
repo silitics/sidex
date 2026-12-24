@@ -13,8 +13,6 @@ mod schema;
 mod syntax;
 mod variant;
 
-use std::fs;
-
 use sidex_codegen::Code;
 use sidex_codegen::quote;
 use sidex_gen::Generator;
@@ -51,19 +49,12 @@ impl Generator for PyGenerator {
                 schema_idx,
             };
             let file_name = format!("{}.py", py_ident(&schema.name));
-            fs::write(
-                job.output.join(file_name),
-                schema::generate(&ctx)?.to_string(),
-            )?;
+            job.write_file(&file_name, &schema::generate(&ctx)?.to_string())?;
         }
-        fs::write(
-            job.output.join("__init__.py"),
-            generate_init(&job).to_string(),
-        )?;
-        fs::write(job.output.join("_sidex.py"), include_str!("runtime.py"))?;
+        job.write_file("__init__.py", &generate_init(&job).to_string())?;
+        job.write_file("_sidex.py", include_str!("runtime.py"))?;
         // Marks the package as typed according to PEP 561.
-        fs::write(job.output.join("py.typed"), "")?;
-        Ok(())
+        job.write_file("py.typed", "")
     }
 }
 

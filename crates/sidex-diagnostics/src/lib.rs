@@ -56,6 +56,9 @@
 //! To display diagnostics, a *report* ([`Report`]) is produced from a context with the
 //! [`report`][DiagnosticCtx::report] method.
 //!
+//! For debugging the compiler, set the environment variable
+//! `SIDEX_TRACK_DIAGNOSTICS` to show where each diagnostic has been created.
+//!
 //! A report can then be rendered to the standard error output using its
 //! [`eprint`][Report::eprint] method.
 
@@ -64,6 +67,7 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 use std::io::IsTerminal;
+use std::io::Write;
 use std::panic::Location;
 use std::sync::Mutex;
 
@@ -149,9 +153,13 @@ impl Report {
         let mut stderr = io::stderr().lock();
         let no_color = env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
         let has_color = stderr.is_terminal() && !no_color;
+        let is_tracked = env::var_os("SIDEX_TRACK_DIAGNOSTICS").is_some();
         let mut cache = render::Cache::new(sources);
         for diagnostic in self.diagnostics() {
             render::render(&mut cache, diagnostic, has_color, &mut stderr)?;
+            if is_tracked {
+                writeln!(stderr, "Created at {}.\n", diagnostic.created_at)?;
+            }
         }
         Ok(())
     }
@@ -322,7 +330,13 @@ impl fmt::Display for Diagnostic {
 impl<E: 'static + Send + Sync + Error> From<E> for Diagnostic {
     #[track_caller]
     fn from(error: E) -> Self {
-        Self::error(error.to_string())
+        let mut message = error.to_string();
+        let mut source = error.source();
+        while let Some(error) = source {
+            message += &format!(": {error}");
+            source = error.source();
+        }
+        Self::error(message)
     }
 }
 

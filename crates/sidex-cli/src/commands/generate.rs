@@ -8,6 +8,7 @@ use clap::Parser;
 use clap::ValueEnum;
 use eyre::OptionExt;
 use eyre::Result;
+use eyre::WrapErr;
 use serde_json::Value;
 use sidex_gen::Generator;
 use sidex_gen::Job;
@@ -84,7 +85,8 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
         apply_override(&mut config, config_override)?;
     }
 
-    fs::create_dir_all(&args.output)?;
+    fs::create_dir_all(&args.output)
+        .wrap_err_with(|| format!("cannot create `{}`", args.output.display()))?;
     let job = Job {
         unit: &compiled.ir,
         bundle: compiled.bundle,

@@ -9,6 +9,7 @@
 //! representation [`ir`], [`diagnostics`] for reporting errors, and [`rename`]
 //! for converting names between the conventions of languages.
 
+use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -53,5 +54,16 @@ impl Job<'_> {
             ))
         })?;
         Ok(config.unwrap_or_default())
+    }
+
+    /// Writes the file `name` in the output directory.
+    pub fn write_file(&self, name: &str, contents: &str) -> diagnostics::Result<()> {
+        let path = self.output.join(name);
+        fs::write(&path, contents).map_err(|error| {
+            let path = path.display();
+            Box::new(Diagnostic::error(format!(
+                "Cannot write `{path}`: {error}."
+            )))
+        })
     }
 }

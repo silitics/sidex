@@ -3,11 +3,14 @@
 use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::fs;
+use std::io;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
 use eyre::Result;
+use eyre::WrapErr;
 use sidex_core::Program;
 use sidex_core::lints;
 use sidex_core::lints::UnusedImport;
@@ -41,14 +44,15 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode> {
         sidex_attrs_api::check(&compiled.ir);
         Ok(())
     })?;
-    println!("✅ Looks good!");
+    writeln!(io::stdout(), "✅ Looks good!")?;
     Ok(ExitCode::SUCCESS)
 }
 
 /// Removes `imports` from the schemas of `program`, which formats the schemas.
 fn remove_imports(program: &Program, imports: Vec<UnusedImport>) -> Result<()> {
+    let mut stdout = io::stdout().lock();
     if imports.is_empty() {
-        println!("✅ Nothing to fix.");
+        writeln!(stdout, "✅ Nothing to fix.")?;
         return Ok(());
     }
 
@@ -70,9 +74,13 @@ fn remove_imports(program: &Program, imports: Vec<UnusedImport>) -> Result<()> {
             excluded_imports,
             ..FormatOptions::default()
         };
-        fs::write(file, sidex_fmt::format(text, &options)?)?;
-        println!("fixed {file}: removed {count} unused import(s)");
+        fs::write(file, sidex_fmt::format(text, &options)?)
+            .wrap_err_with(|| format!("cannot write `{file}`"))?;
+        writeln!(stdout, "fixed {file}: removed {count} unused import(s)")?;
     }
-    println!("✅ removed {import_count} unused import(s) across {source_count} file(s)");
+    writeln!(
+        stdout,
+        "✅ removed {import_count} unused import(s) across {source_count} file(s)"
+    )?;
     Ok(())
 }

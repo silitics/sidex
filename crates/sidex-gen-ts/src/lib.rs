@@ -14,7 +14,6 @@ pub mod plugins;
 mod type_expr;
 mod variant;
 
-use std::fs;
 use std::sync::Arc;
 
 use sidex_codegen::Code;
@@ -78,7 +77,7 @@ impl Generator for TsGenerator {
         bundle_ctx.check_external_modules()?;
         let index = collect(&plugins, |plugin| plugin.visit_bundle(&bundle_ctx))?;
         let index = quote!("@(@index)*").to_string();
-        fs::write(job.output.join("index.ts"), index)?;
+        job.write_file("index.ts", &index)?;
 
         for (schema_idx, schema) in job.unit.schemas_of(job.bundle) {
             let ctx = SchemaCtx {
@@ -87,7 +86,7 @@ impl Generator for TsGenerator {
                 schema,
             };
             let source = generate_schema(&ctx, &plugins)?.to_string();
-            fs::write(job.output.join(format!("{}.ts", schema.name)), source)?;
+            job.write_file(&format!("{}.ts", schema.name), &source)?;
         }
         Ok(())
     }

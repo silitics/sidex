@@ -66,7 +66,7 @@ fn generate(args: &GenerateArgs) -> Result<ExitCode> {
     let compiled = compile_bundle(None)?;
     let ir = &compiled.ir;
     let typ = sidex_fuzz::lookup_type(ir, &args.type_path).ok_or_eyre(format!(
-        "no definition matches `{}` — expected `bundle::schema::Name`",
+        "no definition matches `{}`, expected `bundle::schema::Name`",
         args.type_path
     ))?;
 

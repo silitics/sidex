@@ -89,8 +89,6 @@ fn to_report_kind(severity: Severity) -> ariadne::ReportKind {
 }
 
 /// Renders a diagnostic to the given *writer* using the given *cache*.
-///
-/// Debug builds of Sidex also render where the compiler created the diagnostic.
 pub fn render<W: io::Write>(
     cache: &mut Cache<'_>,
     diagnostic: &Diagnostic,
@@ -120,16 +118,6 @@ pub fn render<W: io::Write>(
         builder.set_help(help);
     }
     builder.finish().write(cache, &mut writer)?;
-
-    if cfg!(debug_assertions) {
-        write!(
-            writer,
-            "\nCreated At:\n   {}:{}:{}\n",
-            diagnostic.created_at.file(),
-            diagnostic.created_at.line(),
-            diagnostic.created_at.column()
-        )?;
-    }
 
     writeln!(writer)
 }

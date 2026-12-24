@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use eyre::Result;
+use eyre::WrapErr;
 use sidex_core::bundle::MANIFEST_NAME;
 use sidex_core::bundle::Manifest;
 use sidex_core::bundle::SCHEMAS_DIR;
@@ -31,7 +32,10 @@ pub(crate) fn run(args: &NewArgs) -> Result<ExitCode> {
         manifest_path.display()
     );
     let manifest = Manifest::new(ir::Metadata::new(args.name.clone(), "0.1.0".to_owned()));
-    fs::create_dir_all(dir.join(SCHEMAS_DIR))?;
-    fs::write(manifest_path, toml::to_string(&manifest)?)?;
+    let schemas_dir = dir.join(SCHEMAS_DIR);
+    fs::create_dir_all(&schemas_dir)
+        .wrap_err_with(|| format!("cannot create `{}`", schemas_dir.display()))?;
+    fs::write(&manifest_path, toml::to_string(&manifest)?)
+        .wrap_err_with(|| format!("cannot write `{}`", manifest_path.display()))?;
     Ok(ExitCode::SUCCESS)
 }

@@ -3,6 +3,9 @@
 mod commands;
 mod compile;
 
+use std::io;
+use std::io::ErrorKind;
+use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -48,9 +51,7 @@ enum Command {
     ValidateIr(validate_ir::ValidateIrArgs),
 }
 
-fn main() -> eyre::Result<ExitCode> {
-    color_eyre::install()?;
-
+fn main() -> ExitCode {
     let result = match Args::parse().command {
         Command::New(args) => new::run(&args),
         Command::Check(args) => check::run(&args),
@@ -60,7 +61,26 @@ fn main() -> eyre::Result<ExitCode> {
         Command::ValidateIr(args) => validate_ir::run(&args),
     };
     match result {
-        Err(error) if error.is::<ReportedErrors>() => Ok(ExitCode::FAILURE),
-        result => result,
+        Ok(code) => code,
+        Err(error) if error.is::<ReportedErrors>() => ExitCode::FAILURE,
+        Err(error) if is_broken_pipe(&error) => ExitCode::SUCCESS,
+        Err(error) => {
+            // If the standard error output is closed, nothing can show the error.
+            let _ = writeln!(io::stderr(), "error: {error:#}");
+            ExitCode::FAILURE
+        }
     }
+}
+
+/// Whether the reader of the output, for example `head`, closed it early.
+fn is_broken_pipe(error: &eyre::Report) -> bool {
+    error.chain().any(|error| {
+        let kind = if let Some(error) = error.downcast_ref::<io::Error>() {
+            Some(error.kind())
+        } else {
+            let error = error.downcast_ref::<serde_json::Error>();
+            error.and_then(serde_json::Error::io_error_kind)
+        };
+        kind == Some(ErrorKind::BrokenPipe)
+    })
 }

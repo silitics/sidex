@@ -15,7 +15,6 @@ mod lower;
 pub mod model;
 pub mod plugins;
 
-use std::fs;
 use std::sync::Arc;
 
 use proc_macro2::TokenStream;
@@ -103,11 +102,10 @@ impl Generator for RustGenerator {
     fn generate(&self, job: Job) -> Result<()> {
         let config = job.parse_config::<Config>("rust")?;
         let code = self.generate_bundle(&config, job.unit, job.bundle)?;
-        fs::write(
-            job.output.join("mod.rs"),
-            format!("/* GENERATED WITH SIDEX. DO NOT MODIFY! */\n\n{code}"),
-        )?;
-        Ok(())
+        job.write_file(
+            "mod.rs",
+            &format!("/* GENERATED WITH SIDEX. DO NOT MODIFY! */\n\n{code}"),
+        )
     }
 }
 

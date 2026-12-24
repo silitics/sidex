@@ -245,7 +245,7 @@ fn parse_tagged(tagged: Option<String>) -> Result<Option<JsonTaggedAttr>> {
         Some("implicitly") => Ok(Some(JsonTaggedAttr::Implicitly)),
         Some(tagged) => {
             Err(Box::new(Diagnostic::error(format!(
-                "Unknown `tagged` value `{tagged}` — expected one of: \
+                "Unknown `tagged` value `{tagged}`, expected one of: \
                  adjacently, externally, internally, implicitly."
             ))))
         }

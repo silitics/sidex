@@ -111,7 +111,7 @@ impl Checker<'_> {
             Diagnostic::warning(format!(
                 "Field `{field}` is marked `#[since(version = \"{}\")]` but its \
                  enclosing record `{}` is `#[since(version = \"{}\")]`. The \
-                 field appears to predate the record — likely a typo.",
+                 field appears to predate the record, which is likely a typo.",
                 field_since.version,
                 self.def.name.as_str(),
                 record_since.version

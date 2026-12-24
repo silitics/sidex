@@ -117,10 +117,9 @@ impl Generator for EmbeddedRustGenerator {
     fn generate(&self, job: Job) -> Result<()> {
         let config = job.parse_config::<Config>("rust-embedded")?;
         let code = self.generate_bundle(&config, job.unit, job.bundle)?;
-        std::fs::write(
-            job.output.join("mod.rs"),
-            format!("/* GENERATED WITH SIDEX. DO NOT MODIFY! */\n\n{code}"),
-        )?;
-        Ok(())
+        job.write_file(
+            "mod.rs",
+            &format!("/* GENERATED WITH SIDEX. DO NOT MODIFY! */\n\n{code}"),
+        )
     }
 }

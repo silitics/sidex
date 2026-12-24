@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use eyre::Result;
+use eyre::WrapErr;
 use sidex::formats::json;
 use sidex_core::ir;
 
@@ -16,12 +17,13 @@ pub(crate) struct ValidateIrArgs {
 }
 
 pub(crate) fn run(args: &ValidateIrArgs) -> Result<ExitCode> {
-    let text = fs::read_to_string(&args.file)?;
-    let ir = json::from_str::<ir::Ir>(&text)?;
+    let path = args.file.display();
+    let text = fs::read_to_string(&args.file).wrap_err_with(|| format!("cannot read `{path}`"))?;
+    let ir =
+        json::from_str::<ir::Ir>(&text).wrap_err_with(|| format!("`{path}` is not a Sidex IR"))?;
     eyre::ensure!(
         text == json::to_string(&ir)?,
-        "`{}` is valid but differs from its canonical form",
-        args.file.display()
+        "`{path}` is valid but differs from its canonical form"
     );
     Ok(ExitCode::SUCCESS)
 }

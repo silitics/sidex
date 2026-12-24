@@ -2,17 +2,20 @@
 
 use std::env;
 use std::fs;
+use std::io;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use eyre::Context;
-use eyre::OptionExt;
 use eyre::Result;
+use eyre::WrapErr;
 use sidex_core::bundle;
 use sidex_core::ir;
 use sidex_fmt::FormatOptions;
+
+use crate::compile::locate_bundle;
 
 #[derive(Debug, Parser)]
 pub(crate) struct FmtArgs {
@@ -27,14 +30,13 @@ pub(crate) struct FmtArgs {
 
 pub(crate) fn run(args: &FmtArgs) -> Result<ExitCode> {
     let files = if args.paths.is_empty() {
-        let bundle_path = bundle::locate_bundle(&env::current_dir()?)?;
-        let bundle_path = bundle_path.ok_or_eyre("no `.sidex` files passed and no bundle found")?;
-        bundle::schema_paths(&bundle_path)?
+        bundle::schema_paths(&locate_bundle(&env::current_dir()?)?)?
     } else {
         collect_files(&args.paths)?
     };
     eyre::ensure!(!files.is_empty(), "no `.sidex` files to format");
 
+    let mut stdout = io::stdout().lock();
     let mut changed = 0;
     let mut failed = 0;
     for file in &files {
@@ -44,12 +46,13 @@ pub(crate) fn run(args: &FmtArgs) -> Result<ExitCode> {
             Ok(formatted) if formatted == text => {}
             Ok(_) if args.check => {
                 changed += 1;
-                println!("would reformat: {}", file.display());
+                writeln!(stdout, "would reformat: {}", file.display())?;
             }
             Ok(formatted) => {
                 changed += 1;
-                fs::write(file, formatted)?;
-                println!("formatted: {}", file.display());
+                fs::write(file, formatted)
+                    .wrap_err_with(|| format!("cannot write `{}`", file.display()))?;
+                writeln!(stdout, "formatted: {}", file.display())?;
             }
             Err(error) => {
                 failed += 1;
@@ -69,7 +72,7 @@ pub(crate) fn run(args: &FmtArgs) -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     if changed == 0 {
-        println!("✅ {} file(s) already formatted", files.len());
+        writeln!(stdout, "✅ {} file(s) already formatted", files.len())?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -83,7 +86,7 @@ fn collect_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
         } else if path.is_file() {
             files.push(path.clone());
         } else {
-            eyre::bail!("path does not exist: {}", path.display());
+            eyre::bail!("`{}` does not exist", path.display());
         }
     }
     Ok(files)

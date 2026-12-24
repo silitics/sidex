@@ -52,7 +52,6 @@ sidex-testing = { path = "crates/sidex-testing" }
 ariadne = "0.1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 clap = { version = "4.0", features = ["derive"] }
-color-eyre = "0.6"
 eyre = "0.6"
 indexmap = { version = "2", features = ["serde"] }
 insta = { version = "1.21", features = ["glob"] }

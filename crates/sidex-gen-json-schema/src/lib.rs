@@ -10,7 +10,6 @@ mod schemas;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::fs;
 
 use sidex_gen::Generator;
 use sidex_gen::Job;
@@ -41,18 +40,17 @@ impl Generator for JsonSchemaGenerator {
             let json = sidex::formats::json::to_string_pretty(&root).map_err(|error| {
                 Diagnostic::error(format!("Unable to encode JSON Schema: {error}"))
             })?;
-            fs::write(job.output.join(format!("{name}.schema.json")), json)?;
+            job.write_file(&format!("{name}.schema.json"), &json)?;
         }
 
         let components = generate_definitions(job.unit, "#/components/schemas/")?
             .into_iter()
             .map(|(name, def)| (name, def.schema))
             .collect::<BTreeMap<_, _>>();
-        fs::write(
-            job.output.join("schema-defs.json"),
-            serde_json::to_string_pretty(&components)?,
-        )?;
-        Ok(())
+        job.write_file(
+            "schema-defs.json",
+            &serde_json::to_string_pretty(&components)?,
+        )
     }
 }
 

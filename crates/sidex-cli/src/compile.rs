@@ -3,13 +3,14 @@
 use std::env;
 use std::fmt;
 use std::path::Path;
+use std::path::PathBuf;
 
-use color_eyre::Help;
-use eyre::OptionExt;
+use eyre::ContextCompat;
 use eyre::Result;
 use sidex_core::Program;
 use sidex_core::bundle;
 use sidex_core::bundle::LoadError;
+use sidex_core::bundle::MANIFEST_NAME;
 use sidex_core::ir;
 use sidex_diagnostics::DiagnosticCtx;
 
@@ -29,9 +30,7 @@ pub(crate) fn compile_bundle(dir: Option<&Path>) -> Result<CompiledBundle> {
         Some(dir) => dir.to_owned(),
         None => env::current_dir()?,
     };
-    let path = bundle::locate_bundle(&dir)?
-        .ok_or_eyre("Unable to locate Sidex bundle directory.")
-        .suggestion("Make sure to be in a (child) directory of a Sidex bundle.")?;
+    let path = locate_bundle(&dir)?;
 
     let mut program = Program::new();
     let ctx = DiagnosticCtx::new();
@@ -46,6 +45,16 @@ pub(crate) fn compile_bundle(dir: Option<&Path>) -> Result<CompiledBundle> {
         program,
         bundle,
         ir,
+    })
+}
+
+/// Finds the bundle that contains the directory `dir`.
+pub(crate) fn locate_bundle(dir: &Path) -> Result<PathBuf> {
+    bundle::locate_bundle(dir)?.wrap_err_with(|| {
+        format!(
+            "cannot find `{MANIFEST_NAME}` in `{}` or its parent directories",
+            dir.display()
+        )
     })
 }
 
