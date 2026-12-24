@@ -1,0 +1,412 @@
+//! Generation of unions for variants.
+//!
+//! A variant becomes a type alias for the union of its cases. Depending on the
+//! tagging, a case is a string literal, the type of its payload, or a model
+//! generated for it. All models have a method `payload` returning the payload in
+//! its original type.
+
+use sidex_attrs_json::JsonTaggedAttr;
+use sidex_attrs_json::JsonVariantAttrs;
+use sidex_attrs_json::JsonVariantTypeAttrs;
+use sidex_attrs_json::record_type_attrs;
+use sidex_attrs_json::variant_attrs;
+use sidex_attrs_json::variant_type_attrs;
+use sidex_codegen::Code;
+use sidex_codegen::quote;
+use sidex_gen::diagnostics::Result;
+use sidex_gen::ir;
+
+use crate::context::SchemaCtx;
+use crate::context::schema_alias;
+use crate::record::plain_field;
+use crate::record::record_field;
+use crate::syntax::attr_name;
+use crate::syntax::doc_comment;
+use crate::syntax::generic_base;
+use crate::syntax::py_ident;
+use crate::syntax::string_literal;
+use crate::syntax::subscript;
+use crate::syntax::type_vars;
+
+/// Generates the type alias for the variant `def` and the models of its cases.
+pub(crate) fn generate(
+    ctx: &SchemaCtx,
+    def: &ir::Def,
+    variant: &ir::VariantTypeDef,
+) -> Result<Code> {
+    let attrs = variant_type_attrs(def)?;
+    let cases = variant
+        .variants
+        .iter()
+        .map(|case| Case::new(def, &attrs, case))
+        .collect::<Result<Vec<_>>>()?;
+    let models = Models {
+        ctx,
+        def,
+        attrs: &attrs,
+        cases: &cases,
+    };
+
+    let mut union = Union::default();
+    let mut classes = Vec::new();
+    let mut fallback = None;
+    for case in &cases {
+        if case.attrs.fallback {
+            classes.push(models.fallback(case));
+            fallback = Some(case.class_expr());
+            continue;
+        }
+        match (attrs.tagged, &case.def.typ) {
+            (JsonTaggedAttr::Implicitly | JsonTaggedAttr::Externally, None) => {
+                union.push_literal(string_literal(&case.json_name));
+            }
+            (JsonTaggedAttr::Implicitly, Some(typ)) => {
+                union.members.push(Member::Type(ctx.resolve_type(def, typ)));
+            }
+            (JsonTaggedAttr::Externally, Some(typ)) => {
+                classes.push(models.external(case, typ));
+                union.members.push(Member::Type(case.class_expr()));
+            }
+            (JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently, _) => {
+                classes.push(models.tagged(case)?);
+                union.members.push(Member::Type(case.class_expr()));
+            }
+        }
+    }
+
+    let known = union.render(&attrs);
+    let typ = match fallback {
+        Some(fallback) if known.is_empty() => fallback,
+        // The fallback case only holds values that no other case holds.
+        Some(fallback) => first_match(&format!("{known} | {fallback}")),
+        None => known,
+    };
+    let name = def.name.as_str();
+    let params = subscript(&type_vars(def));
+    let docs = doc_comment(ctx.unit, def)?;
+    let alias = quote!(
+        r#"
+
+
+        @(@docs)*
+        type @name@params = @typ
+        "#
+    );
+    classes.push(alias);
+    Ok(quote!("@(@classes)*"))
+}
+
+/// Case of a variant.
+struct Case<'g> {
+    def: &'g ir::Variant,
+    attrs: JsonVariantAttrs,
+    /// Name in the JSON representation.
+    json_name: String,
+    /// Name of the class generated for the case.
+    class_name: String,
+    /// Type variables of the variant that occur in the payload, in the order of
+    /// their declaration.
+    vars: Vec<&'g str>,
+}
+
+impl<'g> Case<'g> {
+    fn new(
+        def: &'g ir::Def,
+        type_attrs: &JsonVariantTypeAttrs,
+        case: &'g ir::Variant,
+    ) -> Result<Self> {
+        let attrs = variant_attrs(case)?;
+        Ok(Self {
+            def: case,
+            json_name: type_attrs.variant_name(case, &attrs),
+            attrs,
+            class_name: format!("{}_{}", def.name.as_str(), case.name.as_str()),
+            vars: def
+                .vars
+                .iter()
+                .enumerate()
+                .filter(|(idx, _)| case.typ.as_ref().is_some_and(|typ| uses_var(typ, *idx)))
+                .map(|(_, var)| var.name.as_str())
+                .collect(),
+        })
+    }
+
+    /// The class of the case with its type variables as arguments.
+    fn class_expr(&self) -> String {
+        format!("{}{}", self.class_name, subscript(&self.vars))
+    }
+}
+
+/// Whether the type variable at `idx` occurs in `typ`.
+fn uses_var(typ: &ir::Type, idx: usize) -> bool {
+    match &typ.kind {
+        ir::TypeKind::TypeVar(var) => var.idx.idx() == idx,
+        ir::TypeKind::Instance(instance) => instance.subst.iter().any(|arg| uses_var(arg, idx)),
+    }
+}
+
+/// Union of all cases except the fallback case.
+#[derive(Default)]
+struct Union {
+    members: Vec<Member>,
+}
+
+/// Member of a [`Union`].
+enum Member {
+    /// String literals of consecutive cases without payloads.
+    Literals(Vec<String>),
+    /// Type of a payload or class of a case.
+    Type(String),
+}
+
+impl Union {
+    /// Adds a string literal to the union.
+    fn push_literal(&mut self, literal: String) {
+        if let Some(Member::Literals(literals)) = self.members.last_mut() {
+            literals.push(literal);
+        } else {
+            self.members.push(Member::Literals(vec![literal]));
+        }
+    }
+
+    /// Renders the union, which is empty if there are no members.
+    fn render(&self, attrs: &JsonVariantTypeAttrs) -> String {
+        let members = self
+            .members
+            .iter()
+            .map(|member| {
+                match member {
+                    Member::Literals(literals) => format!("Literal{}", subscript(literals)),
+                    Member::Type(typ) => typ.clone(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let union = members.join(" | ");
+        if members.len() <= 1 {
+            return union;
+        }
+        match attrs.tagged {
+            JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently => {
+                let tag = string_literal(&attr_name(&attrs.tag));
+                format!("Annotated[{union}, pydantic.Discriminator({tag})]")
+            }
+            JsonTaggedAttr::Implicitly => first_match(&union),
+            JsonTaggedAttr::Externally => union,
+        }
+    }
+}
+
+/// The type `union` where the first matching member determines the value.
+fn first_match(union: &str) -> String {
+    format!("Annotated[{union}, pydantic.Field(union_mode=\"left_to_right\")]")
+}
+
+/// Generates the models of the cases of a variant.
+struct Models<'g> {
+    ctx: &'g SchemaCtx<'g>,
+    def: &'g ir::Def,
+    attrs: &'g JsonVariantTypeAttrs,
+    cases: &'g [Case<'g>],
+}
+
+impl Models<'_> {
+    /// Generates the model of an externally tagged case with the given payload.
+    fn external(&self, case: &Case, typ: &ir::Type) -> Code {
+        let typ = self.ctx.resolve_type(self.def, typ);
+        let field = plain_field("value", &case.json_name, &typ, None);
+        model(case, vec![field], Some(field_payload("value", &typ)))
+    }
+
+    /// Generates the model of an internally or adjacently tagged case.
+    fn tagged(&self, case: &Case) -> Result<Code> {
+        let tag_value = string_literal(&case.json_name);
+        let mut fields = vec![plain_field(
+            &attr_name(&self.attrs.tag),
+            &self.attrs.tag,
+            &format!("Literal[{tag_value}]"),
+            Some(&tag_value),
+        )];
+        let Some(typ) = &case.def.typ else {
+            return Ok(model(case, fields, None));
+        };
+        let is_merged =
+            self.attrs.tagged == JsonTaggedAttr::Internally && case.attrs.content.is_none();
+        let resolved = self.ctx.unit.resolve_aliases(typ);
+        let payload = if is_merged
+            && let ir::TypeKind::Instance(instance) = &resolved.kind
+            && let ir::DefKind::RecordType(record) = &self.ctx.unit[instance.def].kind
+        {
+            fields.extend(self.merged_fields(instance, record)?);
+            let typ = self.ctx.resolve_type(self.def, &resolved);
+            self.merged_payload(instance.def, record, &typ)
+        } else {
+            let json_name = self.attrs.content_name(&case.attrs);
+            let name = attr_name(json_name);
+            let typ = self.ctx.resolve_type(self.def, typ);
+            fields.push(plain_field(&name, json_name, &typ, None));
+            field_payload(&name, &typ)
+        };
+        Ok(model(case, fields, Some(payload)))
+    }
+
+    /// Generates the model of the fallback case, whose payload is the entire
+    /// value.
+    ///
+    /// For explicitly tagged variants, the model rejects values that name another
+    /// case, so that their invalid payloads do not fall back.
+    fn fallback(&self, case: &Case) -> Code {
+        let typ = case
+            .def
+            .typ
+            .as_ref()
+            .expect("the compiler rejects fallback cases without payload");
+        let typ = self.ctx.resolve_type(self.def, typ);
+        let class_name = &case.class_name;
+        let generic_base = generic_base(&case.vars);
+        let payload = field_payload("root", &typ);
+
+        let known_names = self
+            .cases
+            .iter()
+            .filter(|case| !case.attrs.fallback)
+            .map(|case| string_literal(&case.json_name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let reject_known = match self.attrs.tagged {
+            _ if known_names.is_empty() => None,
+            JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently => {
+                let tag = string_literal(&self.attrs.tag);
+                Some(quote!(
+                    "_sidex.reject_known_tagged(value, @tag, frozenset({@known_names}))"
+                ))
+            }
+            JsonTaggedAttr::Externally => {
+                Some(quote!(
+                    "_sidex.reject_known_external(value, frozenset({@known_names}))"
+                ))
+            }
+            // Implicitly tagged variants try the fallback case last.
+            JsonTaggedAttr::Implicitly => None,
+        };
+        let validator = reject_known.map(|reject_known| {
+            quote!(
+                r#"
+                @@pydantic.model_validator(mode="before")
+                @@classmethod
+                def _sidex_fallback(cls, value: object) -> object:
+                    return @reject_known
+                "#
+            )
+        });
+        let body = class_body(validator.into_iter().collect(), Some(payload));
+        quote!(
+            r#"
+
+
+            class @class_name(pydantic.RootModel[@typ]@generic_base):
+                @(@body)*
+            "#
+        )
+    }
+
+    /// Generates the fields of a record payload next to the tag.
+    ///
+    /// Deriving the model from the class of the record is not an option. The
+    /// record may belong to another schema, whose module is only imported for
+    /// type checking.
+    fn merged_fields(
+        &self,
+        instance: &ir::InstanceType,
+        record: &ir::RecordTypeDef,
+    ) -> Result<Vec<Code>> {
+        let attrs = record_type_attrs(&self.ctx.unit[instance.def])?;
+        record
+            .fields
+            .iter()
+            .map(|field| {
+                let typ = field.typ.substitute(&instance.subst);
+                let typ = self.ctx.resolve_type(self.def, &typ);
+                record_field(field, &attrs, &merged_name(field), &typ)
+            })
+            .collect()
+    }
+
+    /// Generates the method `payload` constructing the record `def_ref` of type
+    /// `typ` from the merged fields.
+    fn merged_payload(&self, def_ref: ir::DefRef, record: &ir::RecordTypeDef, typ: &str) -> Code {
+        let args = record
+            .fields
+            .iter()
+            .map(|field| {
+                let name = attr_name(field.name.as_str());
+                format!("{name}=self.{}", merged_name(field))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let is_sibling =
+            def_ref.bundle == self.ctx.bundle_idx && def_ref.schema != self.ctx.schema_idx;
+        // The module only imports its siblings for type checking.
+        let import = is_sibling.then(|| {
+            let schema = &self.ctx.unit[def_ref.schema].name;
+            let module = py_ident(schema);
+            let alias = schema_alias(schema);
+            quote!("from . import @module as @alias")
+        });
+        quote!(
+            r#"
+            def payload(self) -> "@typ":
+                @(@import)*
+                return @typ(@args)
+            "#
+        )
+    }
+}
+
+/// Name of the attribute for a record field in the model of a case, where the
+/// method `payload` occupies its own name.
+fn merged_name(field: &ir::Field) -> String {
+    let name = attr_name(field.name.as_str());
+    if name == "payload" {
+        "payload_".to_owned()
+    } else {
+        name
+    }
+}
+
+/// Generates a model with the given fields and method `payload`.
+fn model(case: &Case, fields: Vec<Code>, payload: Option<Code>) -> Code {
+    let class_name = &case.class_name;
+    let generic_base = generic_base(&case.vars);
+    let body = class_body(fields, payload);
+    quote!(
+        r#"
+
+
+        class @class_name(_sidex.Model@generic_base):
+            model_config = pydantic.ConfigDict(populate_by_name=True, serialize_by_alias=True, defer_build=True)
+
+            @(@body)*
+        "#
+    )
+}
+
+/// Separates the method `payload` from the members before it with a blank line.
+fn class_body(mut members: Vec<Code>, payload: Option<Code>) -> Vec<Code> {
+    if let Some(payload) = payload {
+        if !members.is_empty() {
+            members.push(Code::new());
+        }
+        members.push(payload);
+    }
+    members
+}
+
+/// Generates the method `payload` returning the value of an attribute.
+fn field_payload(name: &str, typ: &str) -> Code {
+    quote!(
+        r#"
+        def payload(self) -> "@typ":
+            return self.@name
+        "#
+    )
+}

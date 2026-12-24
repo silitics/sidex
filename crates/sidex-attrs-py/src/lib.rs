@@ -1,34 +1,21 @@
-//! Typed attribute schemas for the Python codegen target.
+//! Typed attributes of the Python generator.
 //!
-//! These types are generated from
+//! The attributes are defined in
 //! [`lib/py/schemas/attrs.sidex`](https://github.com/silitics/sidex/blob/main/crates/sidex-core/lib/py/schemas/attrs.sidex).
-//! Codegen consumers read them off the IR's `typed_attrs["py"]` map via
-//! [`extract`].
+//! The Python generator reads them with [`opaque_type_attrs`].
 
 mod generated;
 
-pub use generated::attrs::*;
-use sidex::DecodeError;
-use sidex::types::JsonValue;
+use sidex_diagnostics::Result;
 use sidex_ir as ir;
 
-/// Pull the typed `py` attributes off any IR node's `typed_attrs` map and
-/// deserialize them into the typed struct `T`. Returns `Ok(None)` if the
-/// node has no `py` attrs.
-pub fn extract<T>(
-    typed_attrs: &std::collections::BTreeMap<String, JsonValue>,
-) -> Result<Option<T>, DecodeError>
-where
-    T: sidex::Decode,
-{
-    match typed_attrs.get("py") {
-        Some(value) => sidex::formats::json::from_value(value).map(Some),
-        None => Ok(None),
-    }
-}
+pub use crate::generated::attrs::*;
 
-/// Convenience: extract `OpaqueTypeAttrs` from a `Def`. Returns `None` if
-/// the def has no `py` attrs.
-pub fn opaque_type_attrs(def: &ir::Def) -> Result<Option<OpaqueTypeAttrs>, DecodeError> {
-    extract(&def.typed_attrs)
+/// Name of the plugin in the typed attributes of the IR.
+const PLUGIN: &str = "py";
+
+/// Reads the `#[py(...)]` attributes of the opaque type `def`.
+pub fn opaque_type_attrs(def: &ir::Def) -> Result<OpaqueTypeAttrs> {
+    let attrs = ir::decode_typed_attrs(&def.typed_attrs, PLUGIN)?;
+    Ok(attrs.unwrap_or(OpaqueTypeAttrs { typ: None }))
 }

@@ -1,155 +1,141 @@
+//! Plugin generating constructors and setters for records.
+//!
+//! The constructor `new` takes the required fields. Optional fields and fields
+//! with the attribute `#[default]` start out with their default value.
+
+use proc_macro2::TokenStream;
 use quote::format_ident;
 use quote::quote;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
+use syn::ext::IdentExt;
 
 use super::Plugin;
-use crate::context::TypeInfo;
+use crate::context::SchemaCtx;
+use crate::model::RsField;
+use crate::model::RsType;
+use crate::model::RsTypeKind;
 
+/// The `builder` plugin.
 pub struct Builder;
 
 impl Plugin for Builder {
-    fn visit_def(
-        &self,
-        ctx: &crate::context::SchemaCtx,
-        def: &sidex_gen::ir::Def,
-    ) -> Result<proc_macro2::TokenStream> {
-        match &def.kind {
-            sidex_gen::ir::DefKind::RecordType(record) => {
-                let TypeInfo {
-                    ident, generics, ..
-                } = ctx.type_info(def);
-                let mut methods = Vec::new();
+    fn visit_def(&self, ctx: &SchemaCtx, ty: &RsType) -> Result<TokenStream> {
+        let RsTypeKind::Record(fields) = &ty.kind else {
+            return Ok(TokenStream::new());
+        };
+        let (required, defaulted): (Vec<_>, Vec<_>) =
+            fields.iter().partition(|field| !has_default(field.def));
+        let required = required
+            .into_iter()
+            .map(|field| (field, Argument::new(ctx, field)))
+            .collect::<Vec<_>>();
+        let args = required.iter().map(|(RsField { ident, .. }, arg)| {
+            let ty = &arg.ty;
+            quote! { #ident: #ty }
+        });
+        let init_required = required.iter().map(|(RsField { ident, .. }, arg)| {
+            let value = &arg.value;
+            quote! { #ident: #value }
+        });
+        let init_defaulted = defaulted.iter().map(|RsField { ident, .. }| {
+            quote! { #ident: ::std::default::Default::default() }
+        });
+        let init = init_required.chain(init_defaulted);
+        let setters = fields.iter().map(|field| setters(ctx, field));
 
-                let mut constructor_fields = Vec::new();
-                let mut default_fields = Vec::new();
-                for field in &record.fields {
-                    let info = ctx.field_info(def, field);
-                    let name = &info.name;
-                    let typ = &info.typ;
-                    let vis = &info.vis;
-                    // Strings and bytes accept anything convertible into them, for
-                    // instance, `&str` for strings. Other parameters keep their
-                    // type, so that arguments like `iter.collect()` can be inferred.
-                    let (param, value) = if !field.is_optional && is_text(ctx, &field.typ) {
-                        (
-                            quote! { impl ::std::convert::Into<#typ> },
-                            quote! { #name.into() },
-                        )
-                    } else {
-                        (quote! { #typ }, quote! { #name })
-                    };
-                    // Methods for direct field access, mostly for convenience.
-                    let set_doc = format!("Sets the value of `{}`.", name);
-                    let set_method = format_ident!("set_{}", name);
-                    let with_doc = format!("Sets the value of `{}`.", name);
-                    let with_method = format_ident!("with_{}", name);
-                    methods.push(quote! {
-                        #[doc = #set_doc]
-                        #vis fn #set_method(&mut self, #name: #param) -> &mut Self {
-                            self.#name = #value;
-                            self
-                        }
-                        #[doc = #with_doc]
-                        #vis fn #with_method(mut self, #name: #param) -> Self {
-                            self.#name = #value;
-                            self
-                        }
-                    });
-
-                    let is_container = match &field.typ.kind {
-                        ir::TypeKind::Instance(instance) => {
-                            matches!(
-                                ctx.fully_qualified_type_name(instance).as_str(),
-                                "::std::builtins::Sequence" | "::std::builtins::Map"
-                            )
-                        }
-                        _ => false,
-                    };
-
-                    let is_default_field = field.attrs.iter().any(|attr| {
-                        if let ir::AttrKind::Path(path) = &attr.kind {
-                            path.as_str() == "default"
-                        } else {
-                            false
-                        }
-                    });
-
-                    if !field.is_optional && !is_container && !is_default_field {
-                        constructor_fields.push((info, param, value));
-                    } else {
-                        default_fields.push(info);
+        let RsType { ident, vars, .. } = ty;
+        let params = (!vars.is_empty()).then(|| quote! { <#(#vars),*> });
+        let docs = format!("Creates a new [`{}`].", ident.unraw());
+        let default_impl = required.is_empty().then(|| {
+            quote! {
+                impl <#(#vars,)*> ::std::default::Default for #ident <#(#vars,)*> {
+                    fn default() -> Self {
+                        Self::new()
+                    }
+                }
+            }
+        });
+        Ok(quote! {
+            impl #params #ident #params {
+                #[doc = #docs]
+                pub fn new(#(#args),*) -> Self {
+                    Self {
+                        #(#init),*
                     }
                 }
 
-                let constructor_args = constructor_fields
-                    .iter()
-                    .map(|(info, param, _)| {
-                        let name = &info.name;
-                        quote! { #name: #param }
-                    })
-                    .collect::<Vec<_>>();
-
-                let new_doc = format!("Creates a new [`{}`].", def.name.as_str());
-
-                let construct = constructor_fields
-                    .iter()
-                    .map(|(info, _, value)| {
-                        let name = &info.name;
-                        quote! { #name: #value }
-                    })
-                    .chain(default_fields.iter().map(|info| {
-                        let name = &info.name;
-                        quote! { #name: ::std::default::Default::default() }
-                    }));
-
-                let default_impl = if constructor_args.is_empty() {
-                    quote! {
-                        impl #generics ::std::default::Default for #ident #generics {
-                            fn default() -> Self {
-                                Self::new()
-                            }
-                        }
-                    }
-                } else {
-                    quote! {}
-                };
-
-                let generics = ctx.generics(def);
-
-                let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-
-                Ok(quote! {
-                    impl #impl_generics #ident #ty_generics #where_clause {
-                        #[doc = #new_doc]
-                        pub fn new(#(#constructor_args),*) -> Self {
-                            Self {
-                                #(#construct),*
-                            }
-                        }
-
-                        #(#methods)*
-                    }
-
-                    #default_impl
-                })
+                #(#setters)*
             }
-            _ => {
-                // We only care about record types.
-                Ok(quote! {})
+
+            #default_impl
+        })
+    }
+}
+
+/// Argument of a constructor or setter that provides the value of a field.
+struct Argument {
+    /// Type of the parameter.
+    ty: TokenStream,
+    /// Expression converting the argument to the type of the field.
+    value: TokenStream,
+}
+
+impl Argument {
+    /// Creates the argument for `field`, which is named like the field.
+    ///
+    /// Strings and bytes accept anything convertible into them, for instance,
+    /// `&str` for strings. Other arguments have the type of the field, so that
+    /// the types of expressions such as `iter.collect()` can be inferred.
+    fn new(ctx: &SchemaCtx, field: &RsField) -> Self {
+        let RsField { ident, ty, .. } = field;
+        let unit = ctx.bundle_ctx.unit;
+        let builtin = unit
+            .type_def(&field.def.typ)
+            .and_then(|def| unit.builtin(def));
+        let is_text = matches!(builtin, Some(ir::Builtin::String | ir::Builtin::Bytes));
+        if is_text && !field.def.is_optional {
+            Self {
+                ty: quote! { impl ::std::convert::Into<#ty> },
+                value: quote! { #ident.into() },
+            }
+        } else {
+            Self {
+                ty: quote! { #ty },
+                value: quote! { #ident },
             }
         }
     }
 }
 
-/// Indicates whether the type is the built-in `string` or `bytes` type.
-fn is_text(ctx: &crate::context::SchemaCtx, typ: &ir::Type) -> bool {
-    let resolved = ctx.bundle_ctx.unit.resolve_aliases(typ);
-    let ir::TypeKind::Instance(instance) = &resolved.kind else {
-        return false;
-    };
-    matches!(
-        ctx.fully_qualified_type_name(instance).as_str(),
-        "::core::builtins::string" | "::core::builtins::bytes"
-    )
+/// Whether the constructor initializes the field with its default value.
+fn has_default(field: &ir::Field) -> bool {
+    field.is_optional
+        || field
+            .attrs
+            .iter()
+            .any(|attr| matches!(&attr.kind, ir::AttrKind::Path(path) if path == "default"))
+}
+
+/// Generates the setters of a field.
+fn setters(ctx: &SchemaCtx, field: &RsField) -> TokenStream {
+    let RsField {
+        ident, visibility, ..
+    } = field;
+    let Argument { ty, value } = Argument::new(ctx, field);
+    let docs = format!("Sets the value of `{}`.", ident.unraw());
+    let set = format_ident!("set_{}", ident);
+    let with = format_ident!("with_{}", ident);
+    quote! {
+        #[doc = #docs]
+        #visibility fn #set(&mut self, #ident: #ty) -> &mut Self {
+            self.#ident = #value;
+            self
+        }
+        #[doc = #docs]
+        #visibility fn #with(mut self, #ident: #ty) -> Self {
+            self.#ident = #value;
+            self
+        }
+    }
 }

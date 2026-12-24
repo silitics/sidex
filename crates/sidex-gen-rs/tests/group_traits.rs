@@ -38,7 +38,7 @@ fn config(group_traits: &[&str], group_trait_names: &[(&str, &str)]) -> Config {
 fn generate(cfg: &Config) -> Result<String, String> {
     let (unit, bundle) = load_fixture();
     RustGenerator::new()
-        .generate_macro(cfg, &unit, bundle)
+        .generate_bundle(cfg, &unit, bundle)
         .map(|tokens| {
             tokens
                 .to_string()

@@ -8,36 +8,18 @@
 
 use std::collections::BTreeSet;
 
-use proc_macro2::Ident;
 use proc_macro2::TokenStream;
 use quote::quote;
 use sidex_attrs_json::opaque_type_attrs;
 use sidex_attrs_json::types::JsonShape;
 use sidex_attrs_json::types::JsonType;
+use sidex_attrs_rust::rust_ident;
 use sidex_gen::diagnostics::Diagnostic;
 use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
+use sidex_gen::ir::Builtin;
 
 use crate::config::Config;
-
-/// Returns the Rust identifier for a name, which is raw if the name is a
-/// keyword, for instance, `r#type`.
-///
-/// Fails for names that are not identifiers and for the keywords that cannot be
-/// raw identifiers, such as `self`.
-pub(crate) fn rust_ident(name: &str) -> Result<Ident> {
-    if let Ok(ident) = syn::parse_str::<Ident>(name) {
-        return Ok(ident);
-    }
-    if !matches!(name, "self" | "Self" | "super" | "crate" | "_")
-        && let Ok(ident) = syn::parse_str::<Ident>(&format!("r#{name}"))
-    {
-        return Ok(ident);
-    }
-    Err(Box::new(Diagnostic::error(format!(
-        "The `rust-embedded` backend cannot use `{name}` as a Rust identifier."
-    ))))
-}
 
 /// Path of the runtime crate in generated code.
 pub(crate) fn runtime() -> TokenStream {
@@ -108,7 +90,7 @@ impl<'cx> Ctx<'cx> {
                     changed = true;
                 }
                 let mut keyed = ctx.keyed[idx].clone();
-                for typ in types_of(def) {
+                for typ in def.types() {
                     ctx.collect_keyed(typ, &mut keyed);
                 }
                 if keyed != ctx.keyed[idx] {
@@ -143,27 +125,12 @@ impl<'cx> Ctx<'cx> {
         &self.keyed[def.idx()]
     }
 
-    /// Returns the fully qualified Sidex path of a definition.
-    pub(crate) fn path(&self, def: ir::DefRef) -> String {
-        format!(
-            "::{}::{}::{}",
-            self.unit[def.bundle].metadata.name,
-            self.unit[def.schema].name,
-            self.unit[def].name.as_str()
-        )
-    }
-
-    /// Indicates whether the definition is the built-in with the given name.
-    pub(crate) fn is_builtin(&self, def: ir::DefRef, name: &str) -> bool {
-        def.bundle == ir::STD_BUNDLE_IDX && self.unit[def].name.as_str() == name
-    }
-
     /// Returns the configured Rust type of a definition.
     pub(crate) fn configured_type(&self, def: ir::DefRef) -> Option<&'cx str> {
         self.cfg
             .types
             .table
-            .get(&self.path(def))
+            .get(&self.unit.def_path(&self.unit[def]).to_string())
             .map(String::as_str)
     }
 
@@ -175,7 +142,7 @@ impl<'cx> Ctx<'cx> {
         syn::parse_str(rust_type).map(Some).map_err(|error| {
             Box::new(Diagnostic::error(format!(
                 "Invalid Rust type `{rust_type}` for `{}`: {error}.",
-                self.path(def)
+                self.unit.def_path(&self.unit[def])
             )))
         })
     }
@@ -212,10 +179,10 @@ impl<'cx> Ctx<'cx> {
                 quote! { #rust_type<#(#args,)*> }
             });
         }
-        if instance.def.bundle == ir::STD_BUNDLE_IDX {
-            return builtin(self.unit[instance.def].name.as_str(), &args);
-        }
         let target = &self.unit[instance.def];
+        if let Some(builtin) = self.unit.builtin(target) {
+            return Ok(builtin_type(builtin, &args));
+        }
         let ident = rust_ident(target.name.as_str())?;
         let schema_ident = rust_ident(&self.unit[instance.def.schema].name)?;
         if instance.def.bundle == self.bundle {
@@ -230,7 +197,7 @@ impl<'cx> Ctx<'cx> {
             return Err(Box::new(
                 Diagnostic::error(format!(
                     "No Rust module configured for bundle `{bundle_name}`, which `{}` belongs to.",
-                    self.path(instance.def)
+                    self.unit.def_path(target)
                 ))
                 .with_help(format!(
                     "Add `{bundle_name}` to the `external` setting of the `rust-embedded` backend."
@@ -256,8 +223,8 @@ impl<'cx> Ctx<'cx> {
             return Ok(false);
         }
         let def = &self.unit[instance.def];
-        if instance.def.bundle == ir::STD_BUNDLE_IDX {
-            return Ok(KEY_BUILTINS.contains(&def.name.as_str()));
+        if let Some(builtin) = self.unit.builtin(def) {
+            return Ok(is_map_key(builtin));
         }
         Ok(match &def.kind {
             ir::DefKind::WrapperType(wrapper) if def.vars.is_empty() => {
@@ -277,13 +244,13 @@ impl<'cx> Ctx<'cx> {
         if let Some(rust_type) = self.configured_type(def_ref) {
             return Ok(rust_type.contains("'a"));
         }
-        if def_ref.bundle == ir::STD_BUNDLE_IDX {
-            return Ok(BORROWING_BUILTINS.contains(&def.name.as_str()));
+        if let Some(builtin) = self.unit.builtin(def) {
+            return Ok(borrows(builtin));
         }
         if let ir::DefKind::OpaqueType(_) = def.kind {
             return Ok(OpaqueRepr::of(def)? != OpaqueRepr::Bool);
         }
-        Ok(types_of(def).any(|typ| self.type_borrows(typ)))
+        Ok(def.types().iter().any(|typ| self.type_borrows(typ)))
     }
 
     /// Adds the type variables that `typ` uses as keys of maps.
@@ -297,7 +264,7 @@ impl<'cx> Ctx<'cx> {
                 _ => None,
             }
         };
-        if self.is_builtin(instance.def, "Map") {
+        if self.unit.builtin(&self.unit[instance.def]) == Some(Builtin::Map) {
             keyed.extend(var(0));
         }
         for index in &self.keyed[instance.def.def.idx()] {
@@ -309,83 +276,46 @@ impl<'cx> Ctx<'cx> {
     }
 }
 
-/// Built-in types whose Rust types borrow.
-const BORROWING_BUILTINS: &[&str] = &["string", "bytes", "json", "Sequence", "Map"];
-
-/// Built-in types that can be keys of maps.
-const KEY_BUILTINS: &[&str] = &[
-    "string",
-    "i8",
-    "i16",
-    "i32",
-    "i64",
-    "u8",
-    "u16",
-    "u32",
-    "u64",
-    "idx",
-    "uuid",
-    "timestamp",
-    "date",
-];
-
-/// Returns the Rust type of a built-in type.
-fn builtin(name: &str, args: &[TokenStream]) -> Result<TokenStream> {
-    let rt = runtime();
-    Ok(match name {
-        "string" => quote! { #rt::types::Str<'a> },
-        "bytes" => quote! { #rt::types::Bytes<'a> },
-        "json" => quote! { #rt::types::Json<'a> },
-        "i8" => quote! { i8 },
-        "i16" => quote! { i16 },
-        "i32" => quote! { i32 },
-        "i64" => quote! { i64 },
-        "u8" => quote! { u8 },
-        "u16" => quote! { u16 },
-        "u32" => quote! { u32 },
-        "u64" => quote! { u64 },
-        "idx" => quote! { usize },
-        "f32" => quote! { f32 },
-        "f64" => quote! { f64 },
-        "bool" => quote! { bool },
-        "uuid" => quote! { #rt::types::Uuid },
-        "timestamp" => quote! { #rt::types::Timestamp },
-        "date" => quote! { #rt::types::Date },
-        "Sequence" => quote! { #rt::types::Seq<'a, #(#args),*> },
-        "Map" => quote! { #rt::types::Map<'a, #(#args),*> },
-        _ => {
-            return Err(Box::new(Diagnostic::error(format!(
-                "The `rust-embedded` backend does not support the built-in type `{name}`."
-            ))));
-        }
-    })
+/// Whether the Rust type of a builtin borrows.
+fn borrows(builtin: Builtin) -> bool {
+    matches!(
+        builtin,
+        Builtin::String | Builtin::Bytes | Builtin::Json | Builtin::Sequence | Builtin::Map
+    )
 }
 
-/// Returns the types that a definition uses directly.
-fn types_of(def: &ir::Def) -> Box<dyn Iterator<Item = &ir::Type> + '_> {
-    match &def.kind {
-        ir::DefKind::TypeAlias(alias) => Box::new(std::iter::once(&alias.aliased)),
-        ir::DefKind::OpaqueType(_) => Box::new(std::iter::empty()),
-        ir::DefKind::RecordType(record) => Box::new(record.fields.iter().map(|field| &field.typ)),
-        ir::DefKind::VariantType(variant) => {
-            Box::new(variant.variants.iter().filter_map(|case| case.typ.as_ref()))
-        }
-        ir::DefKind::WrapperType(wrapper) => Box::new(std::iter::once(&wrapper.wrapped)),
+/// Whether a builtin can be the key of a map.
+fn is_map_key(builtin: Builtin) -> bool {
+    match builtin {
+        Builtin::F32 | Builtin::F64 => false,
+        Builtin::String | Builtin::Uuid | Builtin::Timestamp | Builtin::Date => true,
+        _ => builtin.is_number(),
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::rust_ident;
-
-    /// Escapes keywords as raw identifiers and rejects names that cannot be
-    /// identifiers.
-    #[test]
-    fn test_rust_ident() {
-        assert_eq!(rust_ident("value").unwrap().to_string(), "value");
-        assert_eq!(rust_ident("type").unwrap().to_string(), "r#type");
-        for name in ["self", "Self", "crate", "super", "_", "display-name"] {
-            assert!(rust_ident(name).is_err(), "{name}");
-        }
+/// Returns the Rust type of a builtin.
+fn builtin_type(builtin: Builtin, args: &[TokenStream]) -> TokenStream {
+    let rt = runtime();
+    match builtin {
+        Builtin::String => quote! { #rt::types::Str<'a> },
+        Builtin::Bytes => quote! { #rt::types::Bytes<'a> },
+        Builtin::Json => quote! { #rt::types::Json<'a> },
+        Builtin::I8 => quote! { i8 },
+        Builtin::I16 => quote! { i16 },
+        Builtin::I32 => quote! { i32 },
+        Builtin::I64 => quote! { i64 },
+        Builtin::U8 => quote! { u8 },
+        Builtin::U16 => quote! { u16 },
+        Builtin::U32 => quote! { u32 },
+        Builtin::U64 => quote! { u64 },
+        Builtin::Idx => quote! { usize },
+        Builtin::F32 => quote! { f32 },
+        Builtin::F64 => quote! { f64 },
+        Builtin::Bool => quote! { bool },
+        Builtin::Uuid => quote! { #rt::types::Uuid },
+        Builtin::Timestamp => quote! { #rt::types::Timestamp },
+        Builtin::Date => quote! { #rt::types::Date },
+        Builtin::Sequence => quote! { #rt::types::Seq<'a, #(#args),*> },
+        Builtin::Map => quote! { #rt::types::Map<'a, #(#args),*> },
     }
 }

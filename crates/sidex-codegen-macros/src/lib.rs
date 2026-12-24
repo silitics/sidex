@@ -1,30 +1,22 @@
-extern crate proc_macro;
+//! Implementation of the `quote!` macro of `sidex-codegen`, whose documentation
+//! describes the template syntax.
+//!
+//! [`template`] parses templates and [`expand`] translates them into Rust code
+//! that builds a `Code` fragment.
 
 mod expand;
+mod template;
 
 use proc_macro::TokenStream;
 use syn::LitStr;
 use syn::parse_macro_input;
 
-/// Indentation-aware code generation macro.
-///
-/// Takes a string literal template and produces a `Code` value at runtime.
-/// Variables in scope are interpolated with `@var`. Iteration uses `@(...)*`
-/// (vertical) or `@(...)+` (horizontal).
+/// Creates a `Code` fragment from a template given as string literal.
 #[proc_macro]
 pub fn quote(input: TokenStream) -> TokenStream {
-    let lit = parse_macro_input!(input as LitStr);
-    let template_str = lit.value();
-
-    let template = match sidex_codegen_syntax::parse(&template_str) {
-        Ok(t) => t,
-        Err(e) => {
-            return syn::Error::new(lit.span(), e.message)
-                .to_compile_error()
-                .into();
-        }
-    };
-
-    let expanded = expand::expand(&template);
-    expanded.into()
+    let literal = parse_macro_input!(input as LitStr);
+    template::parse(&literal.value())
+        .map(|fragments| expand::expand(&fragments, literal.span()))
+        .unwrap_or_else(|message| syn::Error::new(literal.span(), message).to_compile_error())
+        .into()
 }

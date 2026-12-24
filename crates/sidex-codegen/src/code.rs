@@ -1,265 +1,161 @@
+//! Code fragments, their composition, and their rendering.
+
+use std::borrow::Cow;
 use std::fmt;
 
-/// A part of a code fragment.
-#[derive(Clone, Debug)]
-pub enum Part {
-    Literal(&'static str),
-    Owned(String),
-    Newline,
-    Indent(usize),
-    Dedent,
-    Parts(Vec<Part>),
-}
-
-/// A code fragment that can be interpolated into templates.
+/// A fragment of generated code.
+///
+/// Templates of [`quote!`](crate::quote!) produce fragments and interpolate
+/// them. The [`Display`](fmt::Display) implementation renders the fragment.
+/// Rendered lines never consist of spaces only.
 #[derive(Clone, Debug, Default)]
 pub struct Code {
     parts: Vec<Part>,
 }
 
-/// Trait for types that can be interpolated into a code template.
-pub trait ToCode {
-    fn to_code(&self) -> Code;
+/// A part of a [`Code`] fragment.
+#[derive(Clone, Debug)]
+enum Part {
+    /// Text without line breaks, which is never empty.
+    Text(Cow<'static, str>),
+    /// A line break.
+    Newline,
+    /// A fragment whose lines are indented by the given number of columns.
+    ///
+    /// If the fragment does not start a line, then the indentation applies from
+    /// its second line on.
+    Indented(usize, Code),
 }
 
 impl Code {
-    /// Create an empty code fragment.
+    /// Creates an empty fragment.
     pub fn new() -> Self {
-        Self { parts: Vec::new() }
+        Self::default()
     }
 
-    /// Returns `true` if rendering this fragment would produce no characters.
-    /// Layout-only parts (`Indent`, `Dedent`) and empty literals do not count
-    /// as content. Computed by walking the parts tree without materializing
-    /// the rendered string.
-    pub fn is_empty(&self) -> bool {
-        !has_visible_content(&self.parts)
+    /// Whether the fragment renders to nothing.
+    fn is_empty(&self) -> bool {
+        self.parts.iter().all(|part| {
+            match part {
+                Part::Text(_) | Part::Newline => false,
+                Part::Indented(_, code) => code.is_empty(),
+            }
+        })
     }
 
-    /// Appends a static literal.
-    pub fn push_static(&mut self, s: &'static str) {
-        self.parts.push(Part::Literal(s));
+    /// Whether the last character of the fragment is a line break.
+    fn ends_with_newline(&self) -> bool {
+        self.parts
+            .iter()
+            .rev()
+            .find_map(|part| {
+                match part {
+                    Part::Text(_) => Some(false),
+                    Part::Newline => Some(true),
+                    Part::Indented(_, code) if code.is_empty() => None,
+                    Part::Indented(_, code) => Some(code.ends_with_newline()),
+                }
+            })
+            .unwrap_or(false)
     }
 
-    /// Appends an owned string.
-    pub fn push_str(&mut self, s: &str) {
-        self.parts.push(Part::Owned(s.to_owned()));
+    fn push(&mut self, text: Cow<'static, str>) {
+        if !text.is_empty() {
+            self.parts.push(Part::Text(text));
+        }
+    }
+}
+
+/// Functions that the expansion of [`quote!`](crate::quote!) calls.
+#[doc(hidden)]
+impl Code {
+    /// Appends text, which must not contain line breaks.
+    pub fn push_text(&mut self, text: &'static str) {
+        debug_assert!(!text.contains('\n'));
+        self.push(Cow::Borrowed(text));
     }
 
-    /// Appends a newline.
+    /// Appends a line break.
     pub fn push_newline(&mut self) {
         self.parts.push(Part::Newline);
     }
 
-    /// Interpolates a Code value at a given column position.
-    pub fn interpolate(&mut self, value: Code, column: usize) {
-        if column > 0 {
-            self.parts.push(Part::Indent(column));
-            self.parts.push(Part::Parts(value.parts));
-            self.parts.push(Part::Dedent);
-        } else {
-            self.parts.push(Part::Parts(value.parts));
+    /// Appends a fragment whose lines start at the given column.
+    pub fn push_code(&mut self, column: usize, code: Code) {
+        self.parts.push(Part::Indented(column, code));
+    }
+
+    /// Appends the items without line breaks between them.
+    pub fn push_inline(&mut self, separator: &'static str, items: impl Iterator<Item = Code>) {
+        for (idx, item) in items.enumerate() {
+            if idx != 0 {
+                self.push_text(separator);
+            }
+            self.push_code(0, item);
         }
     }
 
-    /// Joins items vertically (one per line at `column`), with `separator` after each
-    /// except the last.
-    pub fn join_vertical(
+    /// Appends the items with a line break between them.
+    pub fn push_lines(
         &mut self,
-        items: impl IntoIterator<Item = Code>,
         column: usize,
-        separator: &str,
+        separator: &'static str,
+        items: impl Iterator<Item = Code>,
     ) {
-        let items: Vec<Code> = items.into_iter().collect();
-        let last = items.len().saturating_sub(1);
-        self.parts.push(Part::Indent(column));
-        for (i, item) in items.into_iter().enumerate() {
-            if i > 0 {
-                self.parts.push(Part::Newline);
+        for (idx, item) in items.enumerate() {
+            if idx != 0 {
+                self.push_text(separator);
+                self.push_newline();
             }
-            self.parts.push(Part::Parts(item.parts));
-            if !separator.is_empty() && i < last {
-                self.parts.push(Part::Owned(separator.to_owned()));
-            }
+            self.push_code(column, item);
         }
-        self.parts.push(Part::Dedent);
     }
 
-    /// Joins items vertically as a block — same as [`Self::join_vertical`]
-    /// when `items` is non-empty, but additionally appends a trailing newline
-    /// (unless the last item already ends with one, which avoids duplicating
-    /// newlines when block iterations are nested). When `items` is empty,
-    /// emits nothing at all (so the line that contains the iteration
-    /// disappears entirely). The macro uses this for vertical iterations that
-    /// occupy their entire line in the template.
-    pub fn join_vertical_block(
+    /// Appends the items with a line break after each.
+    ///
+    /// The last item does not receive an additional line break if it already ends
+    /// with one.
+    pub fn push_block(
         &mut self,
-        items: impl IntoIterator<Item = Code>,
         column: usize,
-        separator: &str,
+        separator: &'static str,
+        items: impl Iterator<Item = Code>,
     ) {
-        let items: Vec<Code> = items.into_iter().collect();
-        if items.is_empty() {
+        let items = items.collect::<Vec<_>>();
+        let Some(last) = items.last() else {
             return;
-        }
-        let needs_trailing_newline = items
-            .last()
-            .map(|c| !ends_with_newline(&c.parts))
-            .unwrap_or(false);
-        self.join_vertical(items, column, separator);
-        if needs_trailing_newline {
-            self.parts.push(Part::Newline);
-        }
-    }
-
-    /// Joins items horizontally (inline), with `separator` between each.
-    pub fn join_horizontal(&mut self, items: impl IntoIterator<Item = Code>, separator: &str) {
-        let mut first = true;
-        for item in items {
-            if !first && !separator.is_empty() {
-                self.parts.push(Part::Owned(separator.to_owned()));
-            }
-            first = false;
-            self.parts.push(Part::Parts(item.parts));
-        }
-    }
-}
-
-impl fmt::Display for Code {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut indent_stack = Vec::new();
-        let mut pending_indent = false;
-        render_parts(&self.parts, f, &mut indent_stack, &mut pending_indent)
-    }
-}
-
-/// Renders parts to a writer. Indent is deferred: spaces are only emitted before
-/// the next non-empty content after a newline, so blank lines stay clean.
-fn render_parts<W: fmt::Write>(
-    parts: &[Part],
-    out: &mut W,
-    indent_stack: &mut Vec<usize>,
-    pending_indent: &mut bool,
-) -> fmt::Result {
-    for part in parts {
-        match part {
-            Part::Literal(s) => {
-                if !s.is_empty() {
-                    emit_pending_indent(out, indent_stack, pending_indent)?;
-                    out.write_str(s)?;
-                }
-            }
-            Part::Owned(s) => {
-                if !s.is_empty() {
-                    emit_pending_indent(out, indent_stack, pending_indent)?;
-                    out.write_str(s)?;
-                }
-            }
-            Part::Newline => {
-                out.write_char('\n')?;
-                *pending_indent = true;
-            }
-            Part::Indent(n) => indent_stack.push(*n),
-            Part::Dedent => {
-                indent_stack.pop();
-            }
-            Part::Parts(inner) => render_parts(inner, out, indent_stack, pending_indent)?,
-        }
-    }
-    Ok(())
-}
-
-fn emit_pending_indent<W: fmt::Write>(
-    out: &mut W,
-    indent_stack: &[usize],
-    pending_indent: &mut bool,
-) -> fmt::Result {
-    if *pending_indent {
-        *pending_indent = false;
-        let total: usize = indent_stack.iter().sum();
-        for _ in 0..total {
-            out.write_char(' ')?;
-        }
-    }
-    Ok(())
-}
-
-impl From<String> for Code {
-    fn from(s: String) -> Self {
-        Self {
-            parts: string_to_parts(&s),
+        };
+        let is_terminated = last.ends_with_newline();
+        self.push_lines(column, separator, items.into_iter());
+        if !is_terminated {
+            self.push_newline();
         }
     }
 }
 
 impl From<&str> for Code {
-    fn from(s: &str) -> Self {
-        Self {
-            parts: string_to_parts(s),
+    fn from(text: &str) -> Self {
+        let mut code = Self::new();
+        for (idx, line) in text.split('\n').enumerate() {
+            if idx != 0 {
+                code.push_newline();
+            }
+            code.push(Cow::Owned(line.to_owned()));
         }
+        code
     }
 }
 
-/// Returns `true` if the rendered content of `parts` would end with a newline
-/// character. Walks parts in reverse, ignoring layout-only parts (Indent and
-/// Dedent) and recursing into nested `Parts`.
-fn ends_with_newline(parts: &[Part]) -> bool {
-    for part in parts.iter().rev() {
-        match part {
-            Part::Newline => return true,
-            Part::Literal(s) => {
-                if s.is_empty() {
-                    continue;
-                }
-                return s.ends_with('\n');
-            }
-            Part::Owned(s) => {
-                if s.is_empty() {
-                    continue;
-                }
-                return s.ends_with('\n');
-            }
-            Part::Indent(_) | Part::Dedent => continue,
-            Part::Parts(inner) => {
-                // Look for the last non-layout part inside.
-                if has_visible_content(inner) {
-                    return ends_with_newline(inner);
-                }
-            }
-        }
+impl From<String> for Code {
+    fn from(text: String) -> Self {
+        Self::from(text.as_str())
     }
-    false
 }
 
-/// Returns `true` if any part inside emits visible characters.
-fn has_visible_content(parts: &[Part]) -> bool {
-    parts.iter().any(|part| {
-        match part {
-            Part::Newline => true,
-            Part::Literal(s) => !s.is_empty(),
-            Part::Owned(s) => !s.is_empty(),
-            Part::Indent(_) | Part::Dedent => false,
-            Part::Parts(inner) => has_visible_content(inner),
-        }
-    })
-}
-
-/// Splits a string on newlines into Parts.
-fn string_to_parts(s: &str) -> Vec<Part> {
-    let mut parts = Vec::new();
-    let mut lines = s.split('\n');
-    if let Some(first) = lines.next()
-        && !first.is_empty()
-    {
-        parts.push(Part::Owned(first.to_owned()));
-    }
-    for line in lines {
-        parts.push(Part::Newline);
-        if !line.is_empty() {
-            parts.push(Part::Owned(line.to_owned()));
-        }
-    }
-    parts
+/// A value that templates can interpolate.
+pub trait ToCode {
+    /// The fragment to insert into the template.
+    fn to_code(&self) -> Code;
 }
 
 impl ToCode for Code {
@@ -276,7 +172,7 @@ impl ToCode for str {
 
 impl ToCode for String {
     fn to_code(&self) -> Code {
-        Code::from(self.as_str())
+        self.as_str().to_code()
     }
 }
 
@@ -286,124 +182,67 @@ impl<T: ToCode + ?Sized> ToCode for &T {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut renderer = Renderer {
+            f,
+            indent: 0,
+            line: Line::Blank(Some(0)),
+        };
+        renderer.code(self)
+    }
+}
 
-    #[test]
-    fn test_interpolate_single_line() {
-        let mut code = Code::new();
-        code.push_str("hello ");
-        code.interpolate(Code::from("world"), 6);
-        assert_eq!(code.to_string(), "hello world");
+/// Writes fragments with the indentation of the fragments surrounding them.
+struct Renderer<'r, 'f> {
+    f: &'r mut fmt::Formatter<'f>,
+    /// Indentation of new lines.
+    indent: usize,
+    /// The current line.
+    line: Line,
+}
+
+/// State of a line.
+#[derive(Clone, Copy)]
+enum Line {
+    /// No text besides the given number of spaces, which have not been written.
+    ///
+    /// The number is unknown right after a line break because the first text of
+    /// the line can belong to an indented fragment.
+    Blank(Option<usize>),
+    /// The line contains text.
+    Started,
+}
+
+impl Renderer<'_, '_> {
+    fn code(&mut self, code: &Code) -> fmt::Result {
+        for part in &code.parts {
+            match part {
+                Part::Text(text) => self.text(text)?,
+                Part::Newline => {
+                    self.f.write_str("\n")?;
+                    self.line = Line::Blank(None);
+                }
+                Part::Indented(columns, code) => {
+                    self.indent += columns;
+                    self.code(code)?;
+                    self.indent -= columns;
+                }
+            }
+        }
+        Ok(())
     }
 
-    #[test]
-    fn test_interpolate_multi_line() {
-        let mut code = Code::new();
-        code.push_str("def foo(");
-        code.interpolate(Code::from("x: int,\ny: int,\nz: int"), 8);
-        code.push_str("):");
-        assert_eq!(
-            code.to_string(),
-            "def foo(x: int,\n        y: int,\n        z: int):"
-        );
-    }
-
-    #[test]
-    fn test_interpolate_empty() {
-        let mut code = Code::new();
-        code.push_str("hello ");
-        code.interpolate(Code::from(""), 6);
-        code.push_str("world");
-        assert_eq!(code.to_string(), "hello world");
-    }
-
-    #[test]
-    fn test_interpolate_with_blank_line() {
-        let mut code = Code::new();
-        code.interpolate(Code::from("a\n\nb"), 2);
-        assert_eq!(code.to_string(), "a\n\n  b");
-    }
-
-    #[test]
-    fn test_join_vertical_basic() {
-        let mut code = Code::new();
-        let items = vec![
-            Code::from("x = 1"),
-            Code::from("y = 2"),
-            Code::from("return x + y"),
-        ];
-        code.join_vertical(items, 2, "");
-        assert_eq!(code.to_string(), "x = 1\n  y = 2\n  return x + y");
-    }
-
-    #[test]
-    fn test_join_vertical_with_separator() {
-        let mut code = Code::new();
-        let items = vec![
-            Code::from("\"apple\""),
-            Code::from("\"banana\""),
-            Code::from("\"cherry\""),
-        ];
-        code.join_vertical(items, 2, ",");
-        assert_eq!(code.to_string(), "\"apple\",\n  \"banana\",\n  \"cherry\"");
-    }
-
-    #[test]
-    fn test_join_vertical_single_item() {
-        let mut code = Code::new();
-        let items = vec![Code::from("only")];
-        code.join_vertical(items, 0, ",");
-        assert_eq!(code.to_string(), "only");
-    }
-
-    #[test]
-    fn test_join_vertical_empty() {
-        let mut code = Code::new();
-        let items: Vec<Code> = vec![];
-        code.join_vertical(items, 4, ",");
-        assert_eq!(code.to_string(), "");
-    }
-
-    #[test]
-    fn test_join_horizontal() {
-        let mut code = Code::new();
-        let items = vec![
-            Code::from("x: int"),
-            Code::from("y: int"),
-            Code::from("z: int"),
-        ];
-        code.join_horizontal(items, ", ");
-        assert_eq!(code.to_string(), "x: int, y: int, z: int");
-    }
-
-    #[test]
-    fn test_join_horizontal_empty() {
-        let mut code = Code::new();
-        let items: Vec<Code> = vec![];
-        code.join_horizontal(items, ", ");
-        assert_eq!(code.to_string(), "");
-    }
-
-    #[test]
-    fn test_join_vertical_multi_line_items() {
-        let mut code = Code::new();
-        let items = vec![Code::from("if True:\n    return 1"), Code::from("x = 2")];
-        code.join_vertical(items, 2, "");
-        assert_eq!(code.to_string(), "if True:\n      return 1\n  x = 2");
-    }
-
-    #[test]
-    fn test_nested_code() {
-        let inner = Code::from("x = 1\ny = 2\nreturn x + y");
-        let mut outer = Code::new();
-        outer.push_str("def foo():");
-        outer.push_newline();
-        outer.interpolate(inner, 4);
-        assert_eq!(
-            outer.to_string(),
-            "def foo():\n    x = 1\n    y = 2\n    return x + y"
-        );
+    fn text(&mut self, text: &str) -> fmt::Result {
+        if let Line::Blank(spaces) = self.line {
+            let spaces = spaces.unwrap_or(self.indent);
+            if text.bytes().all(|byte| byte == b' ') {
+                self.line = Line::Blank(Some(spaces + text.len()));
+                return Ok(());
+            }
+            write!(self.f, "{:spaces$}", "")?;
+            self.line = Line::Started;
+        }
+        self.f.write_str(text)
     }
 }

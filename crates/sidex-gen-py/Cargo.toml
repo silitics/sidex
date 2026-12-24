@@ -12,7 +12,7 @@ homepage.workspace = true
 [dev-dependencies]
 sidex-core.workspace = true
 sidex-diagnostics.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 
 [dependencies]
 sidex-gen.workspace = true

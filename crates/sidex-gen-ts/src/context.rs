@@ -1,205 +1,121 @@
-use sidex_attrs_json::types::JsonType;
+//! Context of the code being generated.
+//!
+//! A [`SchemaCtx`] knows under which names a schema's module can refer to
+//! definitions. [`SchemaCtx::resolve_type`] turns types of the IR into TypeScript
+//! types.
+
 use sidex_codegen::Code;
-use sidex_codegen::ToCode;
 use sidex_codegen::quote;
 use sidex_gen::ir;
 
+use crate::config;
 use crate::config::Config;
+use crate::type_expr::TypeExpr;
 
-/// A TypeScript type expression. Wraps a [`Code`] with combinators for the
-/// common operations (union, intersection, tuple, array indexing).
-#[derive(Clone)]
-pub struct TypeExpr(pub Code);
-
-impl TypeExpr {
-    /// TypeScript's `unknown` — the proper analogue of "no schema constraint"
-    /// in JSON Schema. Forces narrowing before use, unlike `any` which would
-    /// silently disable the type checker.
-    pub fn unknown() -> Self {
-        Self(Code::from("unknown"))
-    }
-
-    pub fn number() -> Self {
-        Self(Code::from("number"))
-    }
-
-    pub fn string() -> Self {
-        Self(Code::from("string"))
-    }
-
-    pub fn boolean() -> Self {
-        Self(Code::from("boolean"))
-    }
-
-    pub fn null() -> Self {
-        Self(Code::from("null"))
-    }
-
-    /// `Record<string, unknown>` — the structural counterpart to
-    /// JSON-Schema "object" with no further constraint.
-    pub fn record_of_unknown() -> Self {
-        Self(Code::from("Record<string, unknown>"))
-    }
-
-    pub fn string_literal(literal: &str) -> Self {
-        Self(Code::from(format!(
-            "\"{}\"",
-            literal.replace('\\', "\\\\").replace('"', "\\\"")
-        )))
-    }
-
-    pub fn number_literal(literal: f64) -> Self {
-        Self(Code::from(literal.to_string()))
-    }
-
-    pub fn union<I: IntoIterator<Item = Self>>(types: I) -> Self {
-        let parts: Vec<Code> = types.into_iter().map(|t| t.0).collect();
-        Self(quote!("(@(@parts) | +)"))
-    }
-
-    pub fn intersection<I: IntoIterator<Item = Self>>(types: I) -> Self {
-        let parts: Vec<Code> = types.into_iter().map(|t| t.0).collect();
-        Self(quote!("(@(@parts) & +)"))
-    }
-
-    pub fn tuple<'t, I: IntoIterator<Item = &'t Self>>(elements: I) -> Self {
-        let parts: Vec<Code> = elements.into_iter().map(|t| t.0.clone()).collect();
-        Self(quote!("[@(@parts), +]"))
-    }
-
-    pub fn array(&self) -> Self {
-        let inner = self.0.clone();
-        Self(quote!("@inner[]"))
-    }
-}
-
-impl From<&JsonType> for TypeExpr {
-    fn from(value: &JsonType) -> Self {
-        match value {
-            JsonType::Number => Self::number(),
-            JsonType::Boolean => Self::boolean(),
-            JsonType::String => Self::string(),
-            JsonType::Null => Self::null(),
-            JsonType::Object => Self::record_of_unknown(),
-            JsonType::Array => Self::unknown().array(),
-            JsonType::Any => Self::unknown(),
-        }
-    }
-}
-
-impl ToCode for TypeExpr {
-    fn to_code(&self) -> Code {
-        self.0.clone()
-    }
-}
-
+/// Context of the code generated for a bundle.
 #[derive(Clone)]
 pub struct BundleCtx<'cx> {
+    /// Configuration of the generator.
     pub cfg: &'cx Config,
+    /// Unit containing the bundle.
     pub unit: &'cx ir::Ir,
+    /// Index of the bundle.
     pub bundle_idx: ir::BundleIdx,
+    /// The bundle.
     pub bundle: &'cx ir::Bundle,
 }
 
+impl<'cx> BundleCtx<'cx> {
+    /// The schemas of the bundle in alphabetical order.
+    pub fn sorted_schemas(&self) -> Vec<&'cx ir::Schema> {
+        let mut schemas = self
+            .unit
+            .schemas_of(self.bundle_idx)
+            .map(|(_, schema)| schema)
+            .collect::<Vec<_>>();
+        schemas.sort_by_key(|schema| &schema.name);
+        schemas
+    }
+}
+
+/// Context of the module generated for a schema.
 #[derive(Clone)]
 pub struct SchemaCtx<'cx> {
+    /// Context of the bundle containing the schema.
     pub bundle_ctx: BundleCtx<'cx>,
+    /// Index of the schema.
     pub schema_idx: ir::SchemaIdx,
+    /// The schema.
     pub schema: &'cx ir::Schema,
 }
 
-impl<'cx> SchemaCtx<'cx> {
-    pub fn fully_qualified_type_name(&self, instance: &ir::InstanceType) -> String {
-        let unit = self.bundle_ctx.unit;
-        let bundle = &unit[instance.def.bundle];
-        let schema = &unit[instance.def.schema];
-        let def = &unit[instance.def];
-
-        format!(
-            "::{}::{}::{}",
-            bundle.metadata.name,
-            schema.name,
-            def.name.as_str()
-        )
+impl SchemaCtx<'_> {
+    /// The name by which the module refers to the generated code of `def_ref`.
+    pub fn def_name(&self, def_ref: ir::DefRef) -> String {
+        let path = self
+            .bundle_ctx
+            .unit
+            .def_path(&self.bundle_ctx.unit[def_ref]);
+        if def_ref.bundle != self.bundle_ctx.bundle_idx {
+            format!("__bundle_{}.{}.{}", path.bundle, path.schema, path.def)
+        } else if def_ref.schema != self.schema_idx {
+            format!("__schema_{}.{}", path.schema, path.def)
+        } else {
+            path.def.to_owned()
+        }
     }
 
+    /// The TypeScript type for `typ`, which occurs in the definition `def`.
     pub fn resolve_type(&self, def: &ir::Def, typ: &ir::Type) -> TypeExpr {
-        match &typ.kind {
-            ir::TypeKind::TypeVar(var) => {
-                let name = def[var.idx].name.as_str().to_owned();
-                TypeExpr(Code::from(name))
+        let instance = match &typ.kind {
+            ir::TypeKind::TypeVar(var) => return TypeExpr::name(def[var.idx].name.as_str()),
+            ir::TypeKind::Instance(instance) => instance,
+        };
+        let args = instance
+            .subst
+            .iter()
+            .map(|arg| self.resolve_type(def, arg))
+            .collect::<Vec<_>>();
+        let unit = self.bundle_ctx.unit;
+        let path = unit.def_path(&unit[instance.def]).to_string();
+        let mapped = self.bundle_ctx.cfg.types.table.get(&path);
+        match (mapped.map(String::as_str), args.as_slice()) {
+            (Some(config::SEQUENCE), [element]) => element.array(),
+            // TypeScript rejects recursive type aliases through `ObjectMap`.
+            (Some(config::MAP), [key, value]) if key.is_name(config::STRING) => {
+                TypeExpr(quote!("{ [key: string]: @value }"))
             }
-            ir::TypeKind::Instance(instance) => {
-                let unit = self.bundle_ctx.unit;
-                let bundle = &unit[instance.def.bundle];
-                let schema = &unit[instance.def.schema];
-                let instance_def = &unit[instance.def];
-
-                let qualified_path = format!(
-                    "::{}::{}::{}",
-                    bundle.metadata.name,
-                    schema.name,
-                    instance_def.name.as_str()
-                );
-
-                // Inline the default sequence and map mappings. TypeScript rejects
-                // recursive type aliases through the generic `ObjectMap` alias.
-                let mapping = self
-                    .bundle_ctx
-                    .cfg
-                    .types
-                    .table
-                    .get(&qualified_path)
-                    .map(|path| path.replace(' ', ""));
-                match mapping.as_deref() {
-                    Some("__sidex_types.builtins.Sequence") => {
-                        return self.resolve_type(def, &instance.subst[0]).array();
-                    }
-                    Some("__sidex_types.builtins.ObjectMap") => {
-                        let key = self.resolve_type(def, &instance.subst[0]);
-                        let value = self.resolve_type(def, &instance.subst[1]);
-                        if key.0.to_string().replace(' ', "") == "__sidex_types.builtins.String" {
-                            return TypeExpr(quote!("{ [key: string]: @value }"));
-                        }
-                        return TypeExpr(quote!(
-                            "{ [key in __sidex_types.builtins.MapKey<@key>]?: @value }"
-                        ));
-                    }
-                    _ => {}
-                }
-                let base = if let Some(path) = self.bundle_ctx.cfg.types.table.get(&qualified_path)
-                {
-                    Code::from(path.as_str())
-                } else if instance.def.bundle == self.bundle_ctx.bundle_idx {
-                    if instance.def.schema == self.schema_idx {
-                        Code::from(instance_def.name.as_str())
-                    } else {
-                        Code::from(format!(
-                            "__schema_{}.{}",
-                            schema.name,
-                            instance_def.name.as_str()
-                        ))
-                    }
-                } else {
-                    Code::from(format!(
-                        "__bundle_{}.{}.{}",
-                        bundle.metadata.name,
-                        schema.name,
-                        instance_def.name.as_str()
-                    ))
+            (Some(config::MAP), [key, value]) => {
+                TypeExpr(quote!(
+                    "{ [key in __sidex_types.builtins.MapKey<@key>]?: @value }"
+                ))
+            }
+            (mapped, _) => {
+                let name = match mapped {
+                    Some(name) => name.to_owned(),
+                    None => self.def_name(instance.def),
                 };
-
-                if instance_def.vars.is_empty() {
-                    TypeExpr(base)
+                if args.is_empty() {
+                    TypeExpr::name(&name)
                 } else {
-                    let subst: Vec<Code> = instance
-                        .subst
-                        .iter()
-                        .map(|t| self.resolve_type(def, t).0)
-                        .collect();
-                    TypeExpr(quote!("@base<@(@subst), +>"))
+                    TypeExpr(quote!("@name<@(@args), +>"))
                 }
             }
         }
+    }
+}
+
+/// Generates the type parameter list of `def`, which is empty if `def` is not
+/// generic.
+pub fn type_params(def: &ir::Def) -> Code {
+    let vars = def
+        .vars
+        .iter()
+        .map(|var| Code::from(var.name.as_str()))
+        .collect::<Vec<_>>();
+    if vars.is_empty() {
+        Code::new()
+    } else {
+        quote!("<@(@vars), +>")
     }
 }

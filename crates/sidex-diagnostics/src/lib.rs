@@ -10,8 +10,6 @@
 //! [`Hint`][Severity::Hint]. In addition, diagnostics track:
 //!
 //! - The [`Location`] where they have been created (useful for debugging).
-//! - The [`Location`] where they have been emitted (useful for debugging).
-//! - A list of [errors][std::error::Error] which have been attached to the diagnostic.
 //! - An optional [`ir::Span`] indicating the primary source span the diagnostic is about.
 //! - A list of [labels][Label] indicating contextual source spans the diagnostic is
 //!   about.
@@ -26,7 +24,7 @@
 //! ```
 //!
 //! For convenience, diagnostics can also be created from any [`Error`][std::error::Error]
-//! with the [`Into`] conversion trait. In particular, this enable the usage of `?` to
+//! with the [`Into`] conversion trait. In particular, this enables the usage of `?` to
 //! turn arbitrary errors which may occur into diagnostics. Note that unless explicitly
 //! set, the resulting diagnostics do not have a primary source span. In fact, they
 //! represent an error independent of any Sidex source file.
@@ -62,10 +60,12 @@
 //! A report can then be rendered to the standard error output using its
 //! [`eprint`][Report::eprint] method.
 
-use std::fmt::Debug;
+use std::error::Error;
+use std::fmt;
+use std::io;
 use std::panic::Location;
+use std::sync::Mutex;
 
-use parking_lot::Mutex;
 use scoped_tls::scoped_thread_local;
 use sidex_ir as ir;
 
@@ -76,20 +76,11 @@ scoped_thread_local!(
     static CTX: DiagnosticCtx
 );
 
-/// Mutex-guarded inner fields of a diagnostic context.
-#[derive(Default)]
-struct DiagnosticCtxInner {
-    /// The diagnostics emitted.
-    diagnostics: Vec<Diagnostic>,
-    /// Indicates whether an error diagnostic has been emitted.
-    has_error: bool,
-}
-
 /// A *diagnostic context* for collecting diagnostics.
 #[derive(Default)]
 pub struct DiagnosticCtx {
-    /// The mutex-guarded inner fields.
-    inner: Mutex<DiagnosticCtxInner>,
+    /// The diagnostics emitted so far.
+    diagnostics: Mutex<Vec<Diagnostic>>,
 }
 
 impl DiagnosticCtx {
@@ -99,65 +90,77 @@ impl DiagnosticCtx {
         Self::default()
     }
 
-    /// Adds a diagnostic to the context.
-    ///
-    /// Consumers of the API should use [`Diagnostic::emit`]
-    fn emit(&self, diagnostic: Diagnostic) -> DiagnosticIdx {
-        let mut inner = self.inner.lock();
-        inner.has_error |= diagnostic.is_error();
-        let id = DiagnosticIdx(inner.diagnostics.len());
-        inner.diagnostics.push(diagnostic);
-        id
-    }
-
     /// Executes the given *closure* within this diagnostic context.
     pub fn exec<R, C: FnOnce() -> R>(&self, closure: C) -> R {
         CTX.set(self, closure)
     }
 
     /// Turns the context into a report.
+    ///
+    /// # Panics
+    ///
+    /// Panics if another thread panicked while emitting a diagnostic.
     pub fn report(self) -> Report {
         Report {
-            inner: self.inner.into_inner(),
+            diagnostics: self.diagnostics.into_inner().expect(LOCK_INVARIANT),
         }
+    }
+
+    /// Adds a diagnostic to the context.
+    fn emit(&self, diagnostic: Diagnostic) -> DiagnosticIdx {
+        let mut diagnostics = self.diagnostics.lock().expect(LOCK_INVARIANT);
+        diagnostics.push(diagnostic);
+        DiagnosticIdx(diagnostics.len() - 1)
     }
 }
 
+/// Reason why locking the diagnostics of a context succeeds.
+const LOCK_INVARIANT: &str = "no code panics while holding the lock";
+
 /// A *diagnostic report* is a collection of diagnostics.
 ///
-/// Note that a report can only be created via a diagnosis context.
+/// Note that a report can only be created via a diagnostic context.
 pub struct Report {
-    inner: DiagnosticCtxInner,
+    diagnostics: Vec<Diagnostic>,
 }
 
 impl Report {
     /// The diagnostics of the report.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.inner.diagnostics.iter()
+        self.diagnostics.iter()
     }
 
     /// Indicates whether there has been an error.
     #[must_use]
     pub fn has_error(&self) -> bool {
-        self.inner.has_error
-    }
-
-    /// Writes the complete report to the given *writer*.
-    fn write_to<W: std::io::Write>(&self, sources: &[ir::Source], mut writer: W) {
-        let mut cache = render::Cache::new(sources);
-        for diagnostic in self.diagnostics() {
-            render::render(&mut cache, diagnostic, &mut writer).ok();
-        }
+        self.diagnostics.iter().any(Diagnostic::is_error)
     }
 
     /// Prints the report on the standard error output.
-    pub fn eprint(&self, sources: &[ir::Source]) {
-        self.write_to(sources, std::io::stderr());
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if writing to the standard error output fails.
+    pub fn eprint(&self, sources: &[ir::Source]) -> io::Result<()> {
+        self.write_to(sources, io::stderr())
     }
 
     /// Prints the report on the standard output.
-    pub fn print(&self, sources: &[ir::Source]) {
-        self.write_to(sources, std::io::stdout());
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if writing to the standard output fails.
+    pub fn print(&self, sources: &[ir::Source]) -> io::Result<()> {
+        self.write_to(sources, io::stdout())
+    }
+
+    /// Writes the complete report to the given *writer*.
+    fn write_to<W: io::Write>(&self, sources: &[ir::Source], mut writer: W) -> io::Result<()> {
+        let mut cache = render::Cache::new(sources);
+        for diagnostic in self.diagnostics() {
+            render::render(&mut cache, diagnostic, &mut writer)?;
+        }
+        Ok(())
     }
 }
 
@@ -165,38 +168,23 @@ impl Report {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DiagnosticIdx(usize);
 
-impl DiagnosticIdx {
-    /// Tries to retrieve the diagnostic from the active context.
-    ///
-    /// Invokes the closure with [`None`] if there is no active context.
-    fn with<R, C: FnOnce(Option<&Diagnostic>) -> R>(self, closure: C) -> R {
-        if CTX.is_set() {
-            CTX.with(|ctx| {
-                let inner = ctx.inner.lock();
-                closure(Some(&inner.diagnostics[self.0]))
-            })
-        } else {
-            closure(None)
-        }
-    }
-}
-
 impl From<Diagnostic> for DiagnosticIdx {
     fn from(diagnostic: Diagnostic) -> Self {
         diagnostic.emit()
     }
 }
 
-impl std::error::Error for DiagnosticIdx {}
+impl Error for DiagnosticIdx {}
 
-impl std::fmt::Display for DiagnosticIdx {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.with(|diagnostic| {
-            if let Some(diagnostic) = diagnostic {
-                std::fmt::Display::fmt(diagnostic, f)
-            } else {
-                std::fmt::Debug::fmt(self, f)
-            }
+impl fmt::Display for DiagnosticIdx {
+    /// Formats the diagnostic if its context is active, or else the raw index.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !CTX.is_set() {
+            return fmt::Debug::fmt(self, f);
+        }
+        CTX.with(|ctx| {
+            let diagnostics = ctx.diagnostics.lock().expect(LOCK_INVARIANT);
+            fmt::Display::fmt(&diagnostics[self.0], f)
         })
     }
 }
@@ -213,9 +201,9 @@ pub enum Severity {
     Hint,
 }
 
-impl std::fmt::Display for Severity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(self, f)
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
     }
 }
 
@@ -228,10 +216,6 @@ pub struct Diagnostic {
     message: String,
     /// The location where the diagnostic has been created.
     created_at: Location<'static>,
-    /// The location where the diagnostic has been emitted.
-    emitted_at: Option<Location<'static>>,
-    /// Errors attached to the diagnostic.
-    errors: Vec<anyhow::Error>,
     /// The primary source span the diagnostic is about.
     span: Option<ir::Span>,
     /// Labels indicating contextual source spans the diagnostic is about.
@@ -249,8 +233,6 @@ impl Diagnostic {
             severity,
             message: message.into(),
             created_at: *Location::caller(),
-            emitted_at: None,
-            errors: Vec::new(),
             span: None,
             labels: Vec::new(),
             help: None,
@@ -296,14 +278,6 @@ impl Diagnostic {
         Self::new(Severity::Hint, message)
     }
 
-    /// Iterator over the errors attached to the diagnostic.
-    pub fn errors(&self) -> impl Iterator<Item = &dyn std::error::Error> {
-        // `Box::as_ref` would resolve via the wrong trait impl here and
-        // confuse lifetime inference; the explicit closure is clearest.
-        #[allow(clippy::redundant_closure_for_method_calls)]
-        self.errors.iter().map(|error| error.as_ref())
-    }
-
     /// Sets the span of the diagnostic.
     pub fn set_span(&mut self, span: Option<ir::Span>) {
         self.span = span;
@@ -316,16 +290,19 @@ impl Diagnostic {
         self
     }
 
-    /// Attaches an error to the diagnostic.
-    pub fn attach_error<E: 'static + Send + Sync + std::error::Error>(&mut self, error: E) {
-        self.errors.push(error.into());
-    }
-
-    /// Attaches an error to the diagnostic.
+    /// Sets the span of the diagnostic and, if there is one, labels it with
+    /// the given *message*.
+    ///
+    /// Definitions of programmatically generated schemas have no span.
     #[must_use]
-    pub fn with_error<E: 'static + Send + Sync + std::error::Error>(mut self, error: E) -> Self {
-        self.attach_error(error);
-        self
+    pub fn with_labeled_span<M: Into<String>>(self, span: Option<ir::Span>, message: M) -> Self {
+        match span {
+            Some(span) => {
+                self.with_span(Some(span.clone()))
+                    .with_label(Label::new(span, message))
+            }
+            None => self,
+        }
     }
 
     /// Adds a label to the diagnostic.
@@ -354,43 +331,31 @@ impl Diagnostic {
     /// This function panics when called outside of a diagnostic context.
     #[track_caller]
     #[allow(clippy::must_use_candidate)]
-    pub fn emit(mut self) -> DiagnosticIdx {
-        self.emitted_at = Some(*Location::caller());
-        if CTX.is_set() {
-            CTX.with(|ctx| ctx.emit(self))
-        } else {
-            panic!("Cannot emit diagnostic outside of diagnostic context!");
-        }
+    pub fn emit(self) -> DiagnosticIdx {
+        assert!(
+            CTX.is_set(),
+            "Cannot emit diagnostic outside of diagnostic context!"
+        );
+        CTX.with(|ctx| ctx.emit(self))
     }
 }
 
-impl std::fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_fmt(format_args!("{}: {}", self.severity(), self.message()))?;
-        f.write_fmt(format_args!("\nCreated At: {}\n", self.created_at))?;
-        if !self.errors.is_empty() {
-            f.write_str("\n=== ATTACHED ERRORS ===")?;
-            for error in &self.errors {
-                std::fmt::Display::fmt(error, f)?;
-            }
-        }
-        Ok(())
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.severity, self.message)
     }
 }
 
-impl<E: 'static + Send + Sync + std::error::Error> From<E> for Diagnostic {
+impl<E: 'static + Send + Sync + Error> From<E> for Diagnostic {
     #[track_caller]
     fn from(error: E) -> Self {
-        Self::error(error.to_string()).with_error(error)
+        Self::error(error.to_string())
     }
 }
 
-// `Result<T>` boxes the `Diagnostic`, so `?` propagation from a fallible
-// std/serde/etc. call needs `From<E> for Box<Diagnostic>`. Without this the
-// compiler would have to chain `From<E> for Diagnostic` then
-// `From<Diagnostic> for Box<Diagnostic>` and the `?` operator only does
-// one conversion.
-impl<E: 'static + Send + Sync + std::error::Error> From<E> for Box<Diagnostic> {
+// `?` converts only once, so it cannot go through `Diagnostic` to the boxed error
+// type of `Result`.
+impl<E: 'static + Send + Sync + Error> From<E> for Box<Diagnostic> {
     #[track_caller]
     fn from(error: E) -> Self {
         Box::new(Diagnostic::from(error))
@@ -431,9 +396,6 @@ impl Label {
 
 /// A result type with a boxed [`Diagnostic`] as error type.
 ///
-/// `Diagnostic` carries spans, labels, help, and associated errors — about
-/// 184 bytes of intentionally-rich context. Returning it inline would put a
-/// fat error type in every `Result` across the workspace and force
-/// `clippy::result_large_err` to fire everywhere; boxing keeps the happy
-/// path's `Result` two pointers wide.
+/// Boxing keeps the `Result` small, although a diagnostic carries spans, labels,
+/// and a help message.
 pub type Result<T> = std::result::Result<T, Box<Diagnostic>>;

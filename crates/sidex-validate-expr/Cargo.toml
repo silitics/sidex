@@ -10,7 +10,6 @@ homepage.workspace = true
 description = "Expression grammar + recognizer for Sidex's validation extension."
 
 [dependencies]
-sidex-diagnostics.workspace = true
 regex.workspace = true
 
 [lints]

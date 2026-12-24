@@ -1,166 +1,85 @@
+//! Translation of parsed templates into Rust code.
+
+use proc_macro2::Ident;
+use proc_macro2::Span;
 use proc_macro2::TokenStream;
-use quote::quote;
-use sidex_codegen_syntax::ast::Fragment;
-use sidex_codegen_syntax::ast::IterMode;
+use quote::quote_spanned;
 
-/// Expands a parsed template into a TokenStream that builds a `Code` value.
-pub fn expand(template: &sidex_codegen_syntax::Template) -> TokenStream {
-    let body = expand_fragments(&template.fragments);
-    quote! {
-        {
-            let mut __code = ::sidex_codegen::Code::new();
-            #body
-            __code
-        }
-    }
-}
+use crate::template::Fragment;
+use crate::template::Iteration;
+use crate::template::Layout;
 
-fn expand_fragments(fragments: &[Fragment]) -> TokenStream {
-    let mut stmts = TokenStream::new();
-    for fragment in fragments {
-        stmts.extend(expand_fragment(fragment));
-    }
-    stmts
-}
-
-fn expand_fragment(fragment: &Fragment) -> TokenStream {
-    match fragment {
-        Fragment::Literal(text) => {
-            quote! { __code.push_static(#text); }
-        }
-        Fragment::Newline => {
-            quote! { __code.push_newline(); }
-        }
-        Fragment::Interpolation { var, column } => {
-            let var_ident = syn::Ident::new(var, proc_macro2::Span::call_site());
-            quote! {
-                __code.interpolate(
-                    ::sidex_codegen::ToCode::to_code(&#var_ident),
-                    #column,
-                );
+/// Generates an expression for the `Code` that the fragments describe.
+///
+/// The generated code refers to the variables with the given span. Its own names
+/// are hygienic, so that templates can use variables called `code`.
+pub(crate) fn expand(fragments: &[Fragment], span: Span) -> TokenStream {
+    let pushes = fragments.iter().map(|fragment| {
+        match fragment {
+            Fragment::Text(text) => quote_spanned!(Span::mixed_site()=> code.push_text(#text);),
+            Fragment::Newline => quote_spanned!(Span::mixed_site()=> code.push_newline();),
+            Fragment::Variable { name, column } => {
+                let var = Ident::new(name, span);
+                quote_spanned!(Span::mixed_site()=> code.push_code(#column, ::sidex_codegen::ToCode::to_code(&#var));)
             }
+            Fragment::Iteration(iteration) => expand_iteration(iteration, span),
         }
-        Fragment::Iteration {
-            body,
-            mode,
-            separator,
-            column,
-            block,
-        } => {
-            let vars = collect_vars(body);
-            if vars.is_empty() {
-                return TokenStream::new();
-            }
-
-            let inner_body = expand_iteration_body(body);
-
-            let iter_expr = build_iter_expr(&vars);
-            let destructure = build_destructure(&vars);
-
-            match mode {
-                IterMode::Vertical => {
-                    let method = if *block {
-                        quote! { join_vertical_block }
-                    } else {
-                        quote! { join_vertical }
-                    };
-                    quote! {
-                        __code.#method(
-                            #iter_expr.map(|#destructure| {
-                                let mut __code = ::sidex_codegen::Code::new();
-                                #inner_body
-                                __code
-                            }),
-                            #column,
-                            #separator,
-                        );
-                    }
-                }
-                IterMode::Horizontal => {
-                    quote! {
-                        __code.join_horizontal(
-                            #iter_expr.map(|#destructure| {
-                                let mut __code = ::sidex_codegen::Code::new();
-                                #inner_body
-                                __code
-                            }),
-                            #separator,
-                        );
-                    }
-                }
-            }
-        }
-    }
+    });
+    quote_spanned!(Span::mixed_site()=> {
+        let mut code = ::sidex_codegen::Code::new();
+        #(#pushes)*
+        code
+    })
 }
 
-/// Expands iteration body fragments — same as expand_fragments but uses the
-/// local `__code` (shadowed inside the closure).
-fn expand_iteration_body(fragments: &[Fragment]) -> TokenStream {
-    expand_fragments(fragments)
-}
-
-/// Collects all unique variable names referenced in a fragment list.
-fn collect_vars(fragments: &[Fragment]) -> Vec<String> {
+/// Generates the statement that appends an iteration to `code`.
+fn expand_iteration(iteration: &Iteration, span: Span) -> TokenStream {
+    let Iteration {
+        body,
+        separator,
+        layout,
+        column,
+    } = iteration;
     let mut vars = Vec::new();
-    collect_vars_inner(fragments, &mut vars);
-    vars
+    collect_vars(body, &mut vars);
+    let mut vars = vars.into_iter().map(|name| Ident::new(name, span));
+    let Some(first) = vars.next() else {
+        return syn::Error::new(span, "the iteration does not contain a variable")
+            .to_compile_error();
+    };
+    let mut items =
+        quote_spanned!(Span::mixed_site()=> ::std::iter::IntoIterator::into_iter(&#first));
+    let mut pattern = quote_spanned!(Span::mixed_site()=> #first);
+    for var in vars {
+        items = quote_spanned!(Span::mixed_site()=> #items.zip(&#var));
+        pattern = quote_spanned!(Span::mixed_site()=> (#pattern, #var));
+    }
+    let body = expand(body, span);
+    let items = quote_spanned!(Span::mixed_site()=> #items.map(|#pattern| #body));
+    match layout {
+        Layout::Inline => {
+            quote_spanned!(Span::mixed_site()=> code.push_inline(#separator, #items);)
+        }
+        Layout::Lines => {
+            quote_spanned!(Span::mixed_site()=> code.push_lines(#column, #separator, #items);)
+        }
+        Layout::Block => {
+            quote_spanned!(Span::mixed_site()=> code.push_block(#column, #separator, #items);)
+        }
+    }
 }
 
-fn collect_vars_inner(fragments: &[Fragment], vars: &mut Vec<String>) {
+/// Collects the distinct names of the variables in the order of their occurrence.
+fn collect_vars<'t>(fragments: &'t [Fragment], vars: &mut Vec<&'t str>) {
     for fragment in fragments {
         match fragment {
-            Fragment::Interpolation { var, .. } => {
-                if !vars.contains(var) {
-                    vars.push(var.clone());
+            Fragment::Text(_) | Fragment::Newline => {}
+            Fragment::Variable { name, .. } => {
+                if !vars.contains(&name.as_str()) {
+                    vars.push(name);
                 }
             }
-            Fragment::Iteration { body, .. } => {
-                collect_vars_inner(body, vars);
-            }
-            Fragment::Literal(_) | Fragment::Newline => {}
+            Fragment::Iteration(iteration) => collect_vars(&iteration.body, vars),
         }
     }
-}
-
-/// Builds the chained iterator expression for one or more variables.
-fn build_iter_expr(vars: &[String]) -> TokenStream {
-    assert!(!vars.is_empty());
-    let first = syn::Ident::new(&vars[0], proc_macro2::Span::call_site());
-    let mut expr = quote! { ::std::iter::IntoIterator::into_iter(&#first) };
-    for var in &vars[1..] {
-        let ident = syn::Ident::new(var, proc_macro2::Span::call_site());
-        expr = quote! { #expr.zip(::std::iter::IntoIterator::into_iter(&#ident)) };
-    }
-    expr
-}
-
-/// Builds the destructuring pattern for the `.map()` closure.
-/// zip produces nested tuples: (a, b) for 2 vars, ((a, b), c) for 3, etc.
-fn build_destructure(vars: &[String]) -> TokenStream {
-    assert!(!vars.is_empty());
-    let idents: Vec<syn::Ident> = vars
-        .iter()
-        .map(|v| syn::Ident::new(v, proc_macro2::Span::call_site()))
-        .collect();
-
-    if idents.len() == 1 {
-        let id = &idents[0];
-        quote! { #id }
-    } else {
-        build_nested_destructure(&idents)
-    }
-}
-
-/// Builds a nested tuple destructure pattern matching zip's nesting.
-/// For [a, b, c]: ((a, b), c)
-/// For [a, b, c, d]: (((a, b), c), d)
-fn build_nested_destructure(idents: &[syn::Ident]) -> TokenStream {
-    assert!(idents.len() >= 2);
-    let first = &idents[0];
-    let second = &idents[1];
-    let mut pattern = quote! { (#first, #second) };
-    for ident in &idents[2..] {
-        pattern = quote! { (#pattern, #ident) };
-    }
-    pattern
 }

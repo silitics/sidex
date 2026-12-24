@@ -42,7 +42,7 @@ pub fn exec(args: &CheckArgs) -> Result<()> {
         sidex_attrs_api::check(&unit);
     });
     let report = ctx.report();
-    report.eprint(&transformer.sources);
+    report.eprint(&transformer.sources)?;
 
     if report.has_error() {
         std::process::exit(1);

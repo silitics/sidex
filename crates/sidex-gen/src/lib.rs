@@ -1,11 +1,30 @@
-use std::path::Path;
-
-// Re-export
-pub use sidex_diagnostics as diagnostics;
-// Re-export the Sidex Intermediate Representation.
-pub use sidex_ir as ir;
+//! Interface between the Sidex compiler and code generators.
+//!
+//! A code generator implements [`Generator`]. The Sidex command line tool and
+//! build scripts call it with a [`Job`], which names the bundle to generate code
+//! for, the output directory, and the generator's configuration from the bundle
+//! manifest.
+//!
+//! The crate re-exports what generators need to consume a job: the intermediate
+//! representation [`ir`], [`diagnostics`] for reporting errors, and [`rename`]
+//! for converting names between the conventions of languages.
 
 pub mod rename;
+
+use std::path::Path;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+pub use sidex_diagnostics as diagnostics;
+pub use sidex_ir as ir;
+
+use crate::diagnostics::Diagnostic;
+
+/// A code generation backend.
+pub trait Generator {
+    /// Generates code.
+    fn generate(&self, job: Job) -> diagnostics::Result<()>;
+}
 
 /// A code generation job.
 #[derive(Debug)]
@@ -20,8 +39,20 @@ pub struct Job<'j> {
     pub config: &'j serde_json::Value,
 }
 
-/// A code generation backend.
-pub trait Generator {
-    /// Generates code.
-    fn generate(&self, job: Job) -> diagnostics::Result<()>;
+impl Job<'_> {
+    /// Parses the configuration of the generator, which is called `backend` in
+    /// the bundle manifest.
+    ///
+    /// Returns the default if the manifest does not configure the backend.
+    pub fn parse_config<C: Default + DeserializeOwned>(
+        &self,
+        backend: &str,
+    ) -> diagnostics::Result<C> {
+        let config = Option::<C>::deserialize(self.config).map_err(|error| {
+            Diagnostic::error(format!(
+                "Invalid configuration of the `{backend}` backend: {error}."
+            ))
+        })?;
+        Ok(config.unwrap_or_default())
+    }
 }

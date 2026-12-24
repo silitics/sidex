@@ -24,7 +24,7 @@ fn load_fixture() -> (ir::Ir, ir::BundleIdx) {
 fn render(cfg: Config) -> String {
     let (unit, bundle) = load_fixture();
     let tokens = RustGenerator::new()
-        .generate_macro(&cfg, &unit, bundle)
+        .generate_bundle(&cfg, &unit, bundle)
         .expect("generation succeeds");
     tokens.to_string()
 }

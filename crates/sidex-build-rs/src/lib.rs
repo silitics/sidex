@@ -135,7 +135,7 @@ impl Generator {
             Ok::<_, sidex_core::transformer::Error>((bundle_indices, unit))
         });
         let report = ctx.report();
-        report.eprint(&transformer.sources);
+        report.eprint(&transformer.sources)?;
         let (bundle_indices, unit) = loaded?;
         if report.has_error() {
             return Err("the Sidex bundles have errors".into());
@@ -176,7 +176,7 @@ impl Generator {
             if let Err(diagnostic) = generated {
                 let ctx = sidex_core::diagnostics::DiagnosticCtx::new();
                 ctx.exec(|| diagnostic.emit());
-                ctx.report().eprint(&transformer.sources);
+                ctx.report().eprint(&transformer.sources)?;
                 return Err(format!("failed to generate code for bundle `{bundle_name}`").into());
             }
 

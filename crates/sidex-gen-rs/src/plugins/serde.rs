@@ -1,4 +1,4 @@
-//! Plugin implementing [`serde::Serialize`] and [`serde::Deserialize`] for Sidex
+//! Plugin implementing `serde::Serialize` and `serde::Deserialize` for Sidex
 //! types.
 //!
 //! The implementations use the JSON representation through `sidex::serde`, which
@@ -7,29 +7,26 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 use sidex_gen::diagnostics::Result;
-use sidex_gen::ir;
 
 use super::Plugin;
 use crate::context::SchemaCtx;
-use crate::rstyir::RsTypeKind;
-use crate::rstyir::rs_type_from_def;
+use crate::model::RsType;
+use crate::model::RsTypeKind;
 
-/// The [`Serde`] plugin.
+/// The `serde` plugin.
 pub struct Serde;
 
 impl Plugin for Serde {
-    fn visit_def(&self, ctx: &SchemaCtx, def: &ir::Def) -> Result<TokenStream> {
-        let Some(ty) = rs_type_from_def(ctx, def)? else {
-            return Ok(Default::default());
-        };
+    fn visit_def(&self, _: &SchemaCtx, ty: &RsType) -> Result<TokenStream> {
         if matches!(ty.kind, RsTypeKind::Alias(_)) {
-            return Ok(Default::default());
+            return Ok(TokenStream::new());
         }
-        let ident = &ty.ident;
-        let vars = &ty.vars;
+        let self_ty = ty.self_ty();
+        let encode_params = ty.impl_params(&quote! { ::sidex::Shaped + ::sidex::Encode });
+        let decode_params = ty.impl_params(&quote! { ::sidex::Shaped + ::sidex::Decode });
         Ok(quote! {
             #[automatically_derived]
-            impl<#(#vars: ::sidex::Shaped + ::sidex::Encode),*> ::serde::Serialize for #ident<#(#vars),*> {
+            impl<#encode_params> ::serde::Serialize for #self_ty {
                 fn serialize<__S: ::serde::Serializer>(
                     &self,
                     serializer: __S,
@@ -39,7 +36,7 @@ impl Plugin for Serde {
             }
 
             #[automatically_derived]
-            impl<'de, #(#vars: ::sidex::Shaped + ::sidex::Decode),*> ::serde::Deserialize<'de> for #ident<#(#vars),*> {
+            impl<'de, #decode_params> ::serde::Deserialize<'de> for #self_ty {
                 fn deserialize<__D: ::serde::Deserializer<'de>>(
                     deserializer: __D,
                 ) -> ::std::result::Result<Self, __D::Error> {

@@ -1,137 +1,50 @@
+//! Conversion of names between naming conventions.
+//!
+//! [`RenameFunction`] represents a conversion chosen in a schema. Generators
+//! that always use the same convention call the respective function, for example
+//! [`to_snake_case`], directly.
+
 use std::str::FromStr;
 
 use thiserror::Error;
 
-fn iter_chars_boundary(input: &str) -> impl '_ + Iterator<Item = (char, bool)> {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    enum State {
-        Initial,
-        Number,
-        Lowercase,
-        Uppercase,
-        Splitter,
-    }
-
-    let mut state = State::Initial;
-    input.chars().map(move |c| {
-        let (next, boundary) = if c.is_alphabetic() {
-            if c.is_lowercase() {
-                (
-                    State::Lowercase,
-                    !matches!(state, State::Lowercase | State::Uppercase | State::Initial),
-                )
-            } else {
-                (
-                    State::Uppercase,
-                    !matches!(state, State::Uppercase | State::Initial),
-                )
-            }
-        } else if c.is_numeric() {
-            (
-                State::Number,
-                !matches!(state, State::Number | State::Initial),
-            )
-        } else {
-            (State::Splitter, false)
-        };
-        state = next;
-        (c, boundary)
-    })
-}
-
-/// Converts the *input* string to lowercase.
-pub fn to_lowercase(input: &str) -> String {
-    input.to_lowercase()
-}
-
-/// Converts the *input* string to uppercase.
-pub fn to_uppercase(input: &str) -> String {
-    input.to_uppercase()
-}
-
-/// Converts the *input* string to mixed case.
-fn to_mixed_case(input: &str, capitalize_first: bool) -> String {
-    let mut result = String::with_capacity(input.len());
-    let mut capitalize = capitalize_first;
-    for (c, split) in iter_chars_boundary(input) {
-        if c.is_alphanumeric() {
-            if capitalize || split {
-                result.extend(c.to_uppercase());
-                capitalize = false;
-            } else {
-                result.extend(c.to_lowercase());
-            }
-        }
-    }
-    result
-}
-
-/// Converts the *input* string to `PascalCase`.
-pub fn to_pascal_case(input: &str) -> String {
-    to_mixed_case(input, true)
-}
-
-/// Converts the *input* string to `camelCase`.
-pub fn to_camel_case(input: &str) -> String {
-    to_mixed_case(input, false)
-}
-
-/// Converts the *input* string to a separated string.
-fn to_separated_case(input: &str, separator: char, uppercase: bool) -> String {
-    let mut result = String::with_capacity(2 * input.len());
-    for (c, split) in iter_chars_boundary(input) {
-        if split {
-            result.push(separator);
-        }
-        if c.is_alphanumeric() {
-            if uppercase {
-                result.extend(c.to_uppercase());
-            } else {
-                result.extend(c.to_lowercase());
-            }
-        }
-    }
-    result
-}
-
-/// Converts the *input* string to `snake_case`.
-pub fn to_snake_case(input: &str) -> String {
-    to_separated_case(input, '_', false)
-}
-
-/// Converts the *input* string to `SCREAMING_SNAKE_CASE`.
-pub fn to_screaming_snake_case(input: &str) -> String {
-    to_separated_case(input, '_', true)
-}
-
-/// Converts the *input* string to `kebab-case`.
-pub fn to_kebab_case(input: &str) -> String {
-    to_separated_case(input, '-', false)
-}
-
-/// Converts the *input* string to `SCREAMING_KEBAB_CASE`.
-pub fn to_screaming_kebab_case(input: &str) -> String {
-    to_separated_case(input, '-', true)
-}
-
-#[derive(Debug, Error)]
-#[error("Invalid rename function error!")]
-pub struct InvalidRenameFunctionError;
-
-#[derive(Debug, Clone)]
+/// A conversion of a name to a naming convention.
+///
+/// The [`FromStr`] implementation accepts the convention spelled in itself, for
+/// example `camelCase`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenameFunction {
+    /// `none`: Keeps the name.
     None,
+    /// `lowercase`: Lowercases the name without separating its words.
     Lowercase,
+    /// `UPPERCASE`: Uppercases the name without separating its words.
     Uppercase,
+    /// `camelCase`
     CamelCase,
+    /// `PascalCase`
     PascalCase,
+    /// `snake_case`
     SnakeCase,
+    /// `SCREAMING_SNAKE_CASE`
     ScreamingSnakeCase,
+    /// `kebab-case`
     KebabCase,
+    /// `SCREAMING-KEBAB-CASE`
     ScreamingKebabCase,
 }
 
+/// The name of a [`RenameFunction`] is unknown.
+#[derive(Debug, Error)]
+#[error(
+    "Unknown rename function `{0}`. Expected `none`, `lowercase`, `UPPERCASE`, \
+     `camelCase`, `PascalCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, \
+     `kebab-case`, or `SCREAMING-KEBAB-CASE`."
+)]
+pub struct InvalidRenameFunctionError(String);
+
 impl RenameFunction {
+    /// Converts the *input* string.
     pub fn apply_to(&self, input: &str) -> String {
         match self {
             RenameFunction::None => input.to_owned(),
@@ -161,17 +74,126 @@ impl FromStr for RenameFunction {
             "SCREAMING_SNAKE_CASE" => Ok(Self::ScreamingSnakeCase),
             "kebab-case" => Ok(Self::KebabCase),
             "SCREAMING-KEBAB-CASE" => Ok(Self::ScreamingKebabCase),
-            _ => Err(InvalidRenameFunctionError),
+            _ => Err(InvalidRenameFunctionError(s.to_owned())),
         }
     }
+}
+
+/// Converts the *input* string to `PascalCase`.
+pub fn to_pascal_case(input: &str) -> String {
+    to_mixed_case(input, true)
+}
+
+/// Converts the *input* string to `camelCase`.
+pub fn to_camel_case(input: &str) -> String {
+    to_mixed_case(input, false)
+}
+
+/// Converts the *input* string to `snake_case`.
+pub fn to_snake_case(input: &str) -> String {
+    to_separated_case(input, '_', false)
+}
+
+/// Converts the *input* string to `SCREAMING_SNAKE_CASE`.
+pub fn to_screaming_snake_case(input: &str) -> String {
+    to_separated_case(input, '_', true)
+}
+
+/// Converts the *input* string to `kebab-case`.
+pub fn to_kebab_case(input: &str) -> String {
+    to_separated_case(input, '-', false)
+}
+
+/// Converts the *input* string to `SCREAMING-KEBAB-CASE`.
+pub fn to_screaming_kebab_case(input: &str) -> String {
+    to_separated_case(input, '-', true)
+}
+
+/// Converts the *input* string to words distinguished by their first letter.
+fn to_mixed_case(input: &str, capitalize_first: bool) -> String {
+    let mut result = String::with_capacity(input.len());
+    let mut capitalize = capitalize_first;
+    for (c, split) in iter_chars_boundary(input) {
+        if c.is_alphanumeric() {
+            if capitalize || split {
+                result.extend(c.to_uppercase());
+                capitalize = false;
+            } else {
+                result.extend(c.to_lowercase());
+            }
+        }
+    }
+    result
+}
+
+/// Converts the *input* string to words joined by `separator`.
+fn to_separated_case(input: &str, separator: char, uppercase: bool) -> String {
+    let mut result = String::with_capacity(2 * input.len());
+    for (c, split) in iter_chars_boundary(input) {
+        if split {
+            result.push(separator);
+        }
+        if c.is_alphanumeric() {
+            if uppercase {
+                result.extend(c.to_uppercase());
+            } else {
+                result.extend(c.to_lowercase());
+            }
+        }
+    }
+    result
+}
+
+/// Iterates over the characters of `input`, each with a flag indicating whether
+/// it starts a new word.
+///
+/// Words start at a change between digits, letters, and separators, and at an
+/// uppercase letter after a lowercase letter. The input's first word has no
+/// flag.
+fn iter_chars_boundary(input: &str) -> impl '_ + Iterator<Item = (char, bool)> {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum State {
+        Initial,
+        Number,
+        Lowercase,
+        Uppercase,
+        Separator,
+    }
+
+    let mut state = State::Initial;
+    input.chars().map(move |c| {
+        let (next, boundary) = if c.is_alphabetic() {
+            if c.is_lowercase() {
+                (
+                    State::Lowercase,
+                    !matches!(state, State::Lowercase | State::Uppercase | State::Initial),
+                )
+            } else {
+                (
+                    State::Uppercase,
+                    !matches!(state, State::Uppercase | State::Initial),
+                )
+            }
+        } else if c.is_numeric() {
+            (
+                State::Number,
+                !matches!(state, State::Number | State::Initial),
+            )
+        } else {
+            (State::Separator, false)
+        };
+        state = next;
+        (c, boundary)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Every convention can be converted to every other one.
     #[test]
-    fn test_rename() {
+    fn converts_between_conventions() {
         for test_case in [
             [
                 "TestInput",

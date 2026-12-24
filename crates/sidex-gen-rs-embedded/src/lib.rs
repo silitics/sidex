@@ -20,11 +20,15 @@
 //! [`EmbeddedRustGenerator::generate_bundle`] returns the code of a bundle,
 //! which [`sidex_gen::Generator::generate`] writes to `mod.rs`.
 
+mod config;
+mod context;
+mod defs;
+
 use std::collections::BTreeSet;
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use serde::Deserialize;
+use sidex_attrs_rust::rust_ident;
 use sidex_gen::Generator;
 use sidex_gen::Job;
 use sidex_gen::diagnostics::Diagnostic;
@@ -34,11 +38,6 @@ use sidex_gen::ir;
 pub use crate::config::Config;
 pub use crate::config::TypesConfig;
 use crate::context::Ctx;
-use crate::context::rust_ident;
-
-mod config;
-mod context;
-mod defs;
 
 /// Implements [`Generator`] for Rust on embedded targets.
 #[derive(Debug, Clone, Default)]
@@ -69,7 +68,7 @@ impl EmbeddedRustGenerator {
             }
         }
         let mut schemas = unit.schemas_of(bundle).collect::<Vec<_>>();
-        schemas.sort_by(|(_, a), (_, b)| a.name.cmp(&b.name));
+        schemas.sort_by_key(|(_, schema)| &schema.name);
         let mut modules = Vec::new();
         for (schema_idx, schema) in schemas {
             let defs = unit
@@ -92,11 +91,7 @@ impl EmbeddedRustGenerator {
                 continue;
             }
             let ident = rust_ident(&schema.name)?;
-            let docs = schema
-                .docs
-                .as_ref()
-                .map(|docs| docs.as_str())
-                .unwrap_or_default();
+            let docs = schema.docs.as_deref().unwrap_or_default();
             modules.push(quote! {
                 pub mod #ident {
                     #![doc = #docs]
@@ -120,13 +115,7 @@ impl EmbeddedRustGenerator {
 
 impl Generator for EmbeddedRustGenerator {
     fn generate(&self, job: Job) -> Result<()> {
-        let config = Option::<Config>::deserialize(job.config)
-            .map_err(|error| {
-                Diagnostic::error(format!(
-                    "Invalid configuration of the `rust-embedded` backend: {error}."
-                ))
-            })?
-            .unwrap_or_default();
+        let config = job.parse_config::<Config>("rust-embedded")?;
         let code = self.generate_bundle(&config, job.unit, job.bundle)?;
         std::fs::write(
             job.output.join("mod.rs"),

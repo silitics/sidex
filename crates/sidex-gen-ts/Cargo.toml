@@ -14,14 +14,12 @@ sidex.workspace = true
 sidex-serde-tests.workspace = true
 sidex-core.workspace = true
 sidex-diagnostics.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 
 [dependencies]
 # Required for code generation.
 sidex-gen.workspace = true # PUBLIC
 sidex-codegen.workspace = true # PUBLIC
-# Required for parsing `rust` attributes.
-sidex-attrs-rust.workspace = true # PUBLIC
 # Required for parsing `json` attributes.
 sidex-attrs-json.workspace = true # PUBLIC
 # Required for parsing `validate` attributes.
@@ -29,8 +27,6 @@ sidex-attrs-validate.workspace = true # PUBLIC
 sidex-validate-expr.workspace = true # PUBLIC
 # Required for parsing `deprecated` / `unstable` / `since` attributes.
 sidex-attrs-api.workspace = true # PUBLIC
-# Required for `sidex-ir` access in plugin lowering.
-sidex-ir.workspace = true # PUBLIC
 # Required for deserializing the backend configuration.
 serde.workspace = true # PUBLIC
 serde_json.workspace = true

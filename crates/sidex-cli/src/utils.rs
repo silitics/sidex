@@ -41,7 +41,7 @@ pub fn load_unit_and_bundle(
     });
 
     let report = ctx.report();
-    report.eprint(&transformer.sources);
+    report.eprint(&transformer.sources)?;
     let (unit, bundle_idx) = result?;
     if report.has_error() {
         return Err(ReportedErrors.into());

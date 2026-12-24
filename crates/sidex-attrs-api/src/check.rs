@@ -1,284 +1,151 @@
-//! Lint pass for the api stability attributes.
+//! Checks for inconsistent lifecycles.
 //!
-//! Walks the IR after the typed-attrs parser has run and emits diagnostics
-//! for problems that aren't shape-level (those are caught earlier by the
-//! attrs parser). Currently:
+//! - An item whose `remove_in` version the bundle has reached is an error.
+//! - A definition using a deprecated type without being deprecated itself is a warning,
+//!   and equally for unstable types.
+//! - A field that is older than its enclosing record is a warning.
 //!
-//! - `remove_in` past the bundle's current version → error.
-//! - Non-deprecated def references a deprecated def via a field/variant payload type →
-//!   warning.
-//! - Stable def references an unstable def → warning.
-//! - Field `#[since]` older than the enclosing def's `#[since]` → warning.
-//!
-//! All version comparisons are best-effort: when either side fails to parse
-//! as SemVer, the corresponding lint is silently skipped. Schemas often
-//! outlive a single versioning scheme and we don't want to be the one to
-//! force users into one.
+//! Versions that have no common scheme are not compared, because schemas often
+//! outlive a versioning scheme.
 
 use std::cmp::Ordering;
 
 use sidex_diagnostics::Diagnostic;
+use sidex_diagnostics::Result;
 use sidex_ir as ir;
 
-use crate::Deprecated;
-use crate::Stability;
-use crate::stability_of_def;
-use crate::stability_of_field;
-use crate::stability_of_variant;
+use crate::stability::Stability;
+use crate::stability::stability_of;
+use crate::version;
 
-/// Walk every user def in `ir` and emit api-stability diagnostics. Called
-/// from `sidex check` after [`sidex_attrs_validate::check`].
+/// Reports inconsistent lifecycles of the user's definitions.
 pub fn check(ir: &ir::Ir) {
-    for (idx, def) in ir.defs.iter().enumerate() {
-        let bundle_idx = ir.schemas[def.schema.idx()].bundle;
-        if ir[bundle_idx].is_internal {
-            continue;
+    for def in ir.user_defs() {
+        if let Err(error) = check_def(ir, def) {
+            error.with_span(def.span.clone()).emit();
         }
-        check_def(ir, ir::DefIdx::from(idx), bundle_idx);
     }
 }
 
-fn check_def(ir: &ir::Ir, def_idx: ir::DefIdx, bundle_idx: ir::BundleIdx) {
-    let def = &ir.defs[def_idx.idx()];
-    let def_stability = stability_of_def(def);
-    let bundle_version = ir[bundle_idx].metadata.version.as_str();
-
-    if let Some(dep) = &def_stability.deprecated {
-        check_remove_in(dep, &def.name.name, bundle_version, def.span.clone());
-    }
-
+fn check_def(ir: &ir::Ir, def: &ir::Def) -> Result<()> {
+    let checker = Checker {
+        ir,
+        def,
+        version: &ir.bundle_of(def).metadata.version,
+        stability: stability_of(&def.typed_attrs)?,
+    };
+    let name = def.name.as_str();
+    checker.check_removal(&checker.stability, name, &def.span);
     match &def.kind {
         ir::DefKind::RecordType(record) => {
             for field in &record.fields {
-                let field_stability = stability_of_field(field);
-                if let Some(dep) = &field_stability.deprecated {
-                    check_remove_in(
-                        dep,
-                        &format!("{}::{}", def.name.name, field.name.name),
-                        bundle_version,
-                        field.span.clone(),
-                    );
-                }
-                check_since_monotonicity(
-                    &def_stability,
-                    &field_stability,
-                    &def.name.name,
-                    &field.name.name,
-                    field.span.clone(),
-                );
-                check_referenced_type(
-                    ir,
-                    &field.typ,
-                    &def_stability,
-                    &format!("field `{}::{}`", def.name.name, field.name.name),
-                    field.span.clone(),
-                );
+                let path = format!("{name}::{}", field.name.as_str());
+                let stability = stability_of(&field.typed_attrs)?;
+                checker.check_removal(&stability, &path, &field.span);
+                checker.check_introduction(&stability, &path, &field.span);
+                checker.check_use(&field.typ, &format!("field `{path}`"), &field.span)?;
             }
         }
         ir::DefKind::VariantType(variant) => {
             for case in &variant.variants {
-                let case_stability = stability_of_variant(case);
-                if let Some(dep) = &case_stability.deprecated {
-                    check_remove_in(
-                        dep,
-                        &format!("{}::{}", def.name.name, case.name.name),
-                        bundle_version,
-                        case.span.clone(),
-                    );
-                }
+                let path = format!("{name}::{}", case.name.as_str());
+                checker.check_removal(&stability_of(&case.typed_attrs)?, &path, &case.span);
                 if let Some(typ) = &case.typ {
-                    check_referenced_type(
-                        ir,
-                        typ,
-                        &def_stability,
-                        &format!("variant `{}::{}`", def.name.name, case.name.name),
-                        case.span.clone(),
-                    );
+                    checker.check_use(typ, &format!("variant `{path}`"), &case.span)?;
                 }
             }
         }
         ir::DefKind::WrapperType(wrapper) => {
-            check_referenced_type(
-                ir,
-                &wrapper.wrapped,
-                &def_stability,
-                &format!("wrapper `{}`", def.name.name),
-                def.span.clone(),
-            );
+            checker.check_use(&wrapper.wrapped, &format!("wrapper `{name}`"), &def.span)?;
         }
         ir::DefKind::TypeAlias(alias) => {
-            check_referenced_type(
-                ir,
-                &alias.aliased,
-                &def_stability,
-                &format!("alias `{}`", def.name.name),
-                def.span.clone(),
-            );
+            checker.check_use(&alias.aliased, &format!("alias `{name}`"), &def.span)?;
         }
         ir::DefKind::OpaqueType(_) => {}
     }
+    Ok(())
 }
 
-fn check_remove_in(
-    dep: &Deprecated,
-    item_label: &str,
-    bundle_version: &str,
-    span: Option<ir::Span>,
-) {
-    let Some(remove_in) = &dep.remove_in else {
-        return;
-    };
-    if matches!(
-        compare_versions(bundle_version, remove_in),
-        Some(Ordering::Greater | Ordering::Equal)
-    ) {
-        emit(
+/// Checks the items of one definition.
+struct Checker<'ir> {
+    ir: &'ir ir::Ir,
+    def: &'ir ir::Def,
+    /// Version of the bundle containing the definition.
+    version: &'ir str,
+    /// Lifecycle of the definition.
+    stability: Stability,
+}
+
+impl Checker<'_> {
+    /// Rejects an item whose removal is due.
+    fn check_removal(&self, stability: &Stability, item: &str, span: &Option<ir::Span>) {
+        let Some(remove_in) = stability
+            .deprecated
+            .as_ref()
+            .and_then(|deprecated| deprecated.remove_in.as_deref())
+        else {
+            return;
+        };
+        if version::compare(self.version, remove_in).is_some_and(Ordering::is_ge) {
             Diagnostic::error(format!(
-                "Deprecated item `{}` was scheduled to be removed in {} \
+                "Deprecated item `{item}` was scheduled to be removed in {remove_in} \
                  (bundle version is now {}), but is still present in the schema. \
                  Remove the item or push back `remove_in`.",
-                item_label, remove_in, bundle_version
-            )),
-            span,
-        );
-    }
-}
-
-fn check_since_monotonicity(
-    def_stability: &Stability,
-    field_stability: &Stability,
-    def_name: &str,
-    field_name: &str,
-    span: Option<ir::Span>,
-) {
-    let (Some(def_since), Some(field_since)) = (&def_stability.since, &field_stability.since)
-    else {
-        return;
-    };
-    if matches!(
-        compare_versions(&field_since.version, &def_since.version),
-        Some(Ordering::Less)
-    ) {
-        emit(
-            Diagnostic::warning(format!(
-                "Field `{}::{}` is marked `#[since(version = \"{}\")]` but its \
-                 enclosing record `{}` is `#[since(version = \"{}\")]`. The \
-                 field appears to predate the record — likely a typo.",
-                def_name, field_name, field_since.version, def_name, def_since.version
-            )),
-            span,
-        );
-    }
-}
-
-fn check_referenced_type(
-    ir: &ir::Ir,
-    typ: &ir::Type,
-    referrer: &Stability,
-    referrer_label: &str,
-    span: Option<ir::Span>,
-) {
-    let resolved = ir.resolve_aliases(typ);
-    let ir::TypeKind::Instance(instance) = &resolved.kind else {
-        return;
-    };
-    let target = &ir[instance.def];
-    if ir[ir.schemas[target.schema.idx()].bundle].is_internal {
-        return;
-    }
-    let target_stability = stability_of_def(target);
-
-    if target_stability.deprecated.is_some() && referrer.deprecated.is_none() {
-        emit(
-            Diagnostic::warning(format!(
-                "{} uses deprecated type `{}`. Consider deprecating the \
-                 referrer too, or migrating to the recommended replacement.",
-                referrer_label, target.name.name
-            )),
-            span.clone(),
-        );
-    }
-    if target_stability.unstable.is_some() && referrer.unstable.is_none() {
-        emit(
-            Diagnostic::warning(format!(
-                "{} uses unstable type `{}` from a stable item. Either mark \
-                 the referrer `#[unstable]` too, or wait until `{}` stabilizes.",
-                referrer_label, target.name.name, target.name.name
-            )),
-            span,
-        );
-    }
-}
-
-fn emit(mut diag: Diagnostic, span: Option<ir::Span>) {
-    if let Some(span) = span {
-        diag = diag.with_span(Some(span));
-    }
-    diag.emit();
-}
-
-/// Compare two version strings under whichever shape they share. Returns
-/// `None` when shapes differ (e.g. SemVer vs ISO date) or either side fails
-/// to parse — schemas often outlive a single versioning scheme, so we err
-/// toward silently skipping the lint rather than emitting a false positive.
-///
-/// Supports:
-/// - SemVer (`1.4.0`, `2.0.0-beta.1`).
-/// - Numeric CalVer (`2025.10`, `2025.10.31`, `25.10`) — any number of dot-separated
-///   integer components, compared lexicographically as ints. `2025.10` and `2025.10.0`
-///   compare equal; missing components default to 0.
-/// - ISO-date CalVer (`2025-10-31`).
-fn compare_versions(left: &str, right: &str) -> Option<Ordering> {
-    if let (Some(l), Some(r)) = (parse_iso_date(left), parse_iso_date(right)) {
-        return Some(l.cmp(&r));
-    }
-    if let (Some(l), Some(r)) = (
-        semver::Version::parse(left).ok(),
-        semver::Version::parse(right).ok(),
-    ) {
-        return Some(l.cmp(&r));
-    }
-    if let (Some(l), Some(r)) = (
-        parse_numeric_components(left),
-        parse_numeric_components(right),
-    ) {
-        return Some(compare_components(&l, &r));
-    }
-    None
-}
-
-fn parse_numeric_components(s: &str) -> Option<Vec<u64>> {
-    let s = s.trim();
-    if s.is_empty() {
-        return None;
-    }
-    s.split('.').map(|p| p.parse::<u64>().ok()).collect()
-}
-
-fn compare_components(left: &[u64], right: &[u64]) -> Ordering {
-    let n = left.len().max(right.len());
-    for i in 0..n {
-        let l = left.get(i).copied().unwrap_or(0);
-        let r = right.get(i).copied().unwrap_or(0);
-        match l.cmp(&r) {
-            Ordering::Equal => continue,
-            ord => return ord,
+                self.version
+            ))
+            .with_span(span.clone())
+            .emit();
         }
     }
-    Ordering::Equal
-}
 
-fn parse_iso_date(s: &str) -> Option<(u32, u32, u32)> {
-    let s = s.trim();
-    let mut parts = s.split('-');
-    let y = parts.next()?.parse().ok()?;
-    let m = parts.next()?.parse().ok()?;
-    let d = parts.next()?.parse().ok()?;
-    if parts.next().is_some() {
-        return None;
+    /// Warns about a field that is older than the definition.
+    fn check_introduction(&self, stability: &Stability, field: &str, span: &Option<ir::Span>) {
+        let (Some(record_since), Some(field_since)) = (&self.stability.since, &stability.since)
+        else {
+            return;
+        };
+        if version::compare(&field_since.version, &record_since.version)
+            .is_some_and(Ordering::is_lt)
+        {
+            Diagnostic::warning(format!(
+                "Field `{field}` is marked `#[since(version = \"{}\")]` but its \
+                 enclosing record `{}` is `#[since(version = \"{}\")]`. The \
+                 field appears to predate the record — likely a typo.",
+                field_since.version,
+                self.def.name.as_str(),
+                record_since.version
+            ))
+            .with_span(span.clone())
+            .emit();
+        }
     }
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
+
+    /// Warns about using a type whose lifecycle the definition does not share.
+    fn check_use(&self, typ: &ir::Type, user: &str, span: &Option<ir::Span>) -> Result<()> {
+        let Some(used) = self.ir.type_def(typ) else {
+            return Ok(());
+        };
+        if self.ir.bundle_of(used).is_internal {
+            return Ok(());
+        }
+        let stability = stability_of(&used.typed_attrs)?;
+        let name = used.name.as_str();
+        if stability.deprecated.is_some() && self.stability.deprecated.is_none() {
+            Diagnostic::warning(format!(
+                "{user} uses deprecated type `{name}`. Consider deprecating the \
+                 referrer too, or migrating to the recommended replacement."
+            ))
+            .with_span(span.clone())
+            .emit();
+        }
+        if stability.unstable.is_some() && self.stability.unstable.is_none() {
+            Diagnostic::warning(format!(
+                "{user} uses unstable type `{name}` from a stable item. Either mark \
+                 the referrer `#[unstable]` too, or wait until `{name}` stabilizes."
+            ))
+            .with_span(span.clone())
+            .emit();
+        }
+        Ok(())
     }
-    Some((y, m, d))
 }

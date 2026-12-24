@@ -1,361 +1,202 @@
-//! A tiny lexer for the validation expression DSL.
+//! Lexer for validation expressions.
 //!
-//! Independent of `sidex-syntax` — the validate plugin captures the body
-//! text from the IR and re-tokenizes it locally, both because the body
-//! is whitespace-collapsed lex-equivalent text (not byte-verbatim) and
-//! because the DSL uses operators (`==`, `!=`, …) that aren't first-class
-//! Sidex tokens.
+//! Validation expressions have their own lexer because they use operators such
+//! as `==` that are not tokens of the Sidex schema language.
 
-use std::iter::Peekable;
-use std::str::CharIndices;
+use crate::Error;
+use crate::ast::CmpOp;
 
-/// Tokens emitted by the DSL lexer.
+/// A token of a validation expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    /// `_`.
+    /// The placeholder `_`.
     Underscore,
-    /// An identifier — letters/digits/underscores, can't start with a digit.
+    /// An identifier other than `_`.
     Ident(String),
-    /// A numeric literal. Stored as a string to preserve the user's
-    /// spelling (sign, integer/fractional).
+    /// A number in the spelling of the source.
     Number(String),
-    /// A string literal. The lexer resolves `\\` and `\"` escapes; other
-    /// escapes (e.g. `\n`) are passed through verbatim — the DSL is small
-    /// enough not to need full string-escape semantics.
+    /// A string with its escapes resolved.
     String(String),
-    /// `(`.
+    /// `(`
     LParen,
-    /// `)`.
+    /// `)`
     RParen,
-    /// `,`.
+    /// `,`
     Comma,
-    /// `.`.
+    /// `.`
     Dot,
-    /// One of the comparison operators.
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    EqEq,
-    BangEq,
+    /// A comparison operator.
+    Cmp(CmpOp),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spanned {
-    pub token: Token,
-    /// Byte offset within the source body where the token starts.
-    pub start: usize,
-    /// Byte offset within the source body where the token ends (exclusive).
-    pub end: usize,
+/// Splits `input` into tokens, dropping whitespace.
+pub fn lex(input: &str) -> Result<Vec<Token>, Error> {
+    let mut lexer = Lexer { rest: input };
+    let mut tokens = Vec::new();
+    while let Some(token) = lexer.next_token()? {
+        tokens.push(token);
+    }
+    Ok(tokens)
 }
 
-/// A lexer error. Carries enough information for the parser to produce a
-/// `Diagnostic` with a span pointing at the offending byte range.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LexError {
-    pub message: String,
-    pub start: usize,
-    pub end: usize,
+struct Lexer<'src> {
+    /// The input that has not been consumed yet.
+    rest: &'src str,
 }
 
-/// Lex `input` into a vector of spanned tokens. Whitespace is dropped.
-pub fn lex(input: &str) -> Result<Vec<Spanned>, LexError> {
-    let mut out = Vec::new();
-    let mut chars = input.char_indices().peekable();
-    while let Some(&(idx, ch)) = chars.peek() {
-        if ch.is_whitespace() {
-            chars.next();
-            continue;
-        }
-        if ch.is_ascii_digit() || (ch == '-' && peek_is_digit(&mut chars.clone(), idx)) {
-            out.push(lex_number(&mut chars, input)?);
-            continue;
+impl<'src> Lexer<'src> {
+    fn next_token(&mut self) -> Result<Option<Token>, Error> {
+        self.eat_while(char::is_whitespace);
+        let Some(ch) = self.peek() else {
+            return Ok(None);
+        };
+        if ch.is_ascii_digit() || (ch == '-' && self.rest[1..].starts_with(is_digit)) {
+            return Ok(Some(self.number()));
         }
         if ch == '_' || ch.is_ascii_alphabetic() {
-            out.push(lex_ident_or_underscore(&mut chars, input));
-            continue;
+            return Ok(Some(self.ident()));
         }
-        if ch == '"' {
-            out.push(lex_string(&mut chars)?);
-            continue;
-        }
-        // Operators / punctuation.
-        let single = match ch {
-            '(' => Some(Token::LParen),
-            ')' => Some(Token::RParen),
-            ',' => Some(Token::Comma),
-            '.' => Some(Token::Dot),
-            _ => None,
+        self.bump(ch);
+        let token = match ch {
+            '"' => self.string()?,
+            '(' => Token::LParen,
+            ')' => Token::RParen,
+            ',' => Token::Comma,
+            '.' => Token::Dot,
+            '<' if self.eat('=') => Token::Cmp(CmpOp::Le),
+            '<' => Token::Cmp(CmpOp::Lt),
+            '>' if self.eat('=') => Token::Cmp(CmpOp::Ge),
+            '>' => Token::Cmp(CmpOp::Gt),
+            '=' if self.eat('=') => Token::Cmp(CmpOp::Eq),
+            '=' => return Err(Error::new("Expected `==` (single `=` is not valid).")),
+            '!' if self.eat('=') => Token::Cmp(CmpOp::Ne),
+            '!' => return Err(Error::new("Expected `!=`.")),
+            _ => return Err(Error::new(format!("Unexpected character `{ch}`."))),
         };
-        if let Some(tok) = single {
-            chars.next();
-            out.push(Spanned {
-                token: tok,
-                start: idx,
-                end: idx + ch.len_utf8(),
-            });
-            continue;
-        }
-        // Multi-char operators.
-        if let Some(tok) = lex_operator(&mut chars, input)? {
-            out.push(tok);
-            continue;
-        }
-        return Err(LexError {
-            message: format!("Unexpected character `{ch}`."),
-            start: idx,
-            end: idx + ch.len_utf8(),
-        });
+        Ok(Some(token))
     }
-    Ok(out)
-}
 
-fn peek_is_digit(chars: &mut Peekable<CharIndices<'_>>, sign_idx: usize) -> bool {
-    chars.next();
-    matches!(chars.peek(), Some(&(idx, c)) if idx > sign_idx && c.is_ascii_digit())
-}
-
-fn lex_number(chars: &mut Peekable<CharIndices<'_>>, input: &str) -> Result<Spanned, LexError> {
-    let start = chars.peek().map(|&(i, _)| i).unwrap();
-    if chars.peek().map(|&(_, c)| c) == Some('-') {
-        chars.next();
+    /// Consumes a number, whose first character may be a sign.
+    fn number(&mut self) -> Token {
+        let start = self.rest;
+        self.eat('-');
+        self.eat_while(is_digit);
+        if let Some(fraction) = self.rest.strip_prefix('.')
+            && fraction.starts_with(is_digit)
+        {
+            self.bump('.');
+            self.eat_while(is_digit);
+        }
+        Token::Number(start[..start.len() - self.rest.len()].to_owned())
     }
-    while let Some(&(_, c)) = chars.peek() {
-        if c.is_ascii_digit() {
-            chars.next();
-        } else {
-            break;
+
+    /// Consumes an identifier or the placeholder.
+    fn ident(&mut self) -> Token {
+        match self.eat_while(|ch| ch == '_' || ch.is_ascii_alphanumeric()) {
+            "_" => Token::Underscore,
+            ident => Token::Ident(ident.to_owned()),
         }
     }
-    if chars.peek().map(|&(_, c)| c) == Some('.') {
-        // Need to distinguish "1.5" (number) from "_.length" (member access on
-        // `_`); we only consume the dot if it's followed by a digit.
-        let mut peek = chars.clone();
-        peek.next();
-        if matches!(peek.peek(), Some(&(_, c)) if c.is_ascii_digit()) {
-            chars.next(); // consume dot
-            while let Some(&(_, c)) = chars.peek() {
-                if c.is_ascii_digit() {
-                    chars.next();
-                } else {
-                    break;
-                }
+
+    /// Consumes a string after its opening quote.
+    ///
+    /// Only `\"` and `\\` are escapes. Other backslashes belong to the string
+    /// because patterns interpret them.
+    fn string(&mut self) -> Result<Token, Error> {
+        let mut value = String::new();
+        loop {
+            let Some(ch) = self.peek() else {
+                return Err(Error::new("Unterminated string literal."));
+            };
+            self.bump(ch);
+            match ch {
+                '"' => return Ok(Token::String(value)),
+                '\\' if self.eat('"') => value.push('"'),
+                '\\' if self.eat('\\') => value.push('\\'),
+                _ => value.push(ch),
             }
         }
     }
-    let end = chars.peek().map(|&(i, _)| i).unwrap_or(input.len());
-    Ok(Spanned {
-        token: Token::Number(input[start..end].to_owned()),
-        start,
-        end,
-    })
-}
 
-fn lex_ident_or_underscore(chars: &mut Peekable<CharIndices<'_>>, input: &str) -> Spanned {
-    let (start, _) = chars.peek().copied().unwrap();
-    while let Some(&(_, c)) = chars.peek() {
-        if c == '_' || c.is_ascii_alphanumeric() {
-            chars.next();
-        } else {
-            break;
-        }
+    fn peek(&self) -> Option<char> {
+        self.rest.chars().next()
     }
-    let end = chars.peek().map(|&(i, _)| i).unwrap_or(input.len());
-    let text = &input[start..end];
-    let token = if text == "_" {
-        Token::Underscore
-    } else {
-        Token::Ident(text.to_owned())
-    };
-    Spanned { token, start, end }
-}
 
-fn lex_string(chars: &mut Peekable<CharIndices<'_>>) -> Result<Spanned, LexError> {
-    let (start, _) = chars.next().unwrap(); // consume opening "
-    let mut value = String::new();
-    loop {
-        let Some(&(idx, ch)) = chars.peek() else {
-            return Err(LexError {
-                message: "Unterminated string literal.".to_owned(),
-                start,
-                end: start + 1,
-            });
-        };
-        chars.next();
-        let end_after = idx + ch.len_utf8();
-        match ch {
-            '"' => {
-                return Ok(Spanned {
-                    token: Token::String(value),
-                    start,
-                    end: end_after,
-                });
-            }
-            '\\' => {
-                if let Some(&(_, esc)) = chars.peek() {
-                    chars.next();
-                    match esc {
-                        '"' => value.push('"'),
-                        '\\' => value.push('\\'),
-                        // Pass through other escape sequences verbatim — the
-                        // regex engine and other consumers re-interpret them.
-                        other => {
-                            value.push('\\');
-                            value.push(other);
-                        }
-                    }
-                }
-            }
-            _ => value.push(ch),
+    /// Consumes `ch`, which is the next character.
+    fn bump(&mut self, ch: char) {
+        self.rest = &self.rest[ch.len_utf8()..];
+    }
+
+    /// Consumes `ch` if it is the next character.
+    fn eat(&mut self, ch: char) -> bool {
+        let matches = self.rest.starts_with(ch);
+        if matches {
+            self.bump(ch);
         }
+        matches
+    }
+
+    /// Consumes and returns the longest prefix of matching characters.
+    fn eat_while(&mut self, matches: impl Fn(char) -> bool) -> &'src str {
+        let end = self.rest.find(|ch| !matches(ch)).unwrap_or(self.rest.len());
+        let (prefix, rest) = self.rest.split_at(end);
+        self.rest = rest;
+        prefix
     }
 }
 
-fn lex_operator(
-    chars: &mut Peekable<CharIndices<'_>>,
-    _input: &str,
-) -> Result<Option<Spanned>, LexError> {
-    let (start, ch) = match chars.peek() {
-        Some(&(i, c)) => (i, c),
-        None => return Ok(None),
-    };
-    match ch {
-        '<' => {
-            chars.next();
-            if matches!(chars.peek(), Some(&(_, '='))) {
-                chars.next();
-                Ok(Some(Spanned {
-                    token: Token::Le,
-                    start,
-                    end: start + 2,
-                }))
-            } else {
-                Ok(Some(Spanned {
-                    token: Token::Lt,
-                    start,
-                    end: start + 1,
-                }))
-            }
-        }
-        '>' => {
-            chars.next();
-            if matches!(chars.peek(), Some(&(_, '='))) {
-                chars.next();
-                Ok(Some(Spanned {
-                    token: Token::Ge,
-                    start,
-                    end: start + 2,
-                }))
-            } else {
-                Ok(Some(Spanned {
-                    token: Token::Gt,
-                    start,
-                    end: start + 1,
-                }))
-            }
-        }
-        '=' => {
-            chars.next();
-            if matches!(chars.peek(), Some(&(_, '='))) {
-                chars.next();
-                Ok(Some(Spanned {
-                    token: Token::EqEq,
-                    start,
-                    end: start + 2,
-                }))
-            } else {
-                Err(LexError {
-                    message: "Expected `==` (single `=` is not valid).".to_owned(),
-                    start,
-                    end: start + 1,
-                })
-            }
-        }
-        '!' => {
-            chars.next();
-            if matches!(chars.peek(), Some(&(_, '='))) {
-                chars.next();
-                Ok(Some(Spanned {
-                    token: Token::BangEq,
-                    start,
-                    end: start + 2,
-                }))
-            } else {
-                Err(LexError {
-                    message: "Expected `!=`.".to_owned(),
-                    start,
-                    end: start + 1,
-                })
-            }
-        }
-        _ => Ok(None),
-    }
+fn is_digit(ch: char) -> bool {
+    ch.is_ascii_digit()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn kinds(input: &str) -> Vec<Token> {
-        lex(input).unwrap().into_iter().map(|s| s.token).collect()
+    /// Numbers include their sign and fraction, but not a trailing dot.
+    #[test]
+    fn lexes_numbers() {
+        let number = |text: &str| Token::Number(text.to_owned());
+        assert_eq!(lex("-5 3.14").unwrap(), [number("-5"), number("3.14")]);
+        assert_eq!(lex("1.").unwrap(), [number("1"), Token::Dot]);
     }
 
+    /// Strings resolve quotes and backslashes, and keep other escapes.
     #[test]
-    fn lexes_basic_comparison() {
+    fn lexes_string_escapes() {
         assert_eq!(
-            kinds("0 <= _ <= 100"),
-            vec![
-                Token::Number("0".into()),
-                Token::Le,
-                Token::Underscore,
-                Token::Le,
-                Token::Number("100".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn lexes_member_access() {
-        assert_eq!(
-            kinds("_.length"),
-            vec![Token::Underscore, Token::Dot, Token::Ident("length".into())]
-        );
-        assert_eq!(
-            kinds("_ . length"),
-            vec![Token::Underscore, Token::Dot, Token::Ident("length".into())]
+            lex(r#""a\"b\\c\d""#).unwrap(),
+            [Token::String(r#"a"b\c\d"#.to_owned())]
         );
     }
 
+    /// Operators consist of the longest matching characters.
     #[test]
-    fn lexes_call_with_string() {
-        assert_eq!(
-            kinds(r#"matches(_, "^[A-Z]+$")"#),
-            vec![
-                Token::Ident("matches".into()),
-                Token::LParen,
-                Token::Underscore,
-                Token::Comma,
-                Token::String("^[A-Z]+$".into()),
-                Token::RParen,
-            ]
-        );
+    fn lexes_operators() {
+        let ops = [
+            CmpOp::Lt,
+            CmpOp::Le,
+            CmpOp::Eq,
+            CmpOp::Ne,
+            CmpOp::Ge,
+            CmpOp::Gt,
+        ];
+        for op in ops {
+            assert_eq!(lex(op.as_str()).unwrap(), [Token::Cmp(op)]);
+        }
     }
 
+    /// Invalid input is reported with its cause.
     #[test]
-    fn lexes_negative_and_decimal_numbers() {
-        assert_eq!(kinds("-5"), vec![Token::Number("-5".into())]);
-        assert_eq!(kinds("3.14"), vec![Token::Number("3.14".into())]);
-    }
-
-    #[test]
-    fn lexes_eq_and_neq() {
-        assert_eq!(
-            kinds("_ == 5"),
-            vec![Token::Underscore, Token::EqEq, Token::Number("5".into())]
-        );
-        assert_eq!(
-            kinds("_ != 5"),
-            vec![Token::Underscore, Token::BangEq, Token::Number("5".into())]
-        );
+    fn rejects_invalid_input() {
+        for (input, message) in [
+            ("_ = 5", "Expected `==` (single `=` is not valid)."),
+            ("!_", "Expected `!=`."),
+            ("\"abc", "Unterminated string literal."),
+            ("_ & 5", "Unexpected character `&`."),
+            ("- 5", "Unexpected character `-`."),
+        ] {
+            assert_eq!(lex(input).unwrap_err().to_string(), message);
+        }
     }
 }

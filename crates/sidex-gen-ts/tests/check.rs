@@ -39,7 +39,7 @@ fn load(path: &Path) -> (ir::Ir, ir::BundleIdx) {
         (unit, bundle, transformer)
     });
     let report = diagnostics.report();
-    report.eprint(&result.2.sources);
+    report.eprint(&result.2.sources).unwrap();
     assert!(!report.has_error(), "fixture has no diagnostics");
     (result.0, result.1)
 }
