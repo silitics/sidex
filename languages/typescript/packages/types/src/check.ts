@@ -71,7 +71,7 @@ export class CheckReport {
 
 /** Runtime evidence for a type, also used as an argument to generic checks. */
 export interface Checker<T> {
-  /** Whether the Sidex payload has a record shape (including aliases and wrappers). */
+  /** Whether the type is a record or an alias of one, but not a wrapper. */
   isRecord(): boolean
   is(value: unknown): value is T
   check(value: unknown, path?: Path): CheckReport
@@ -137,6 +137,11 @@ export function lazy(resolve: () => Checker<unknown>): Check {
       resolve().checkAt(value, path, report, key),
     { isRecord: () => resolve().isRecord() },
   )
+}
+
+/** Checks a wrapped value, which is not a record even if the wrapped type is one. */
+export function wrapper(check: Check): Check {
+  return (value, path, report, key) => check(value, path, report, key)
 }
 
 /** Checks one scalar using its existing built-in guard. */

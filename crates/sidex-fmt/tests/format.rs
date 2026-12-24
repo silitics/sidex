@@ -19,13 +19,6 @@ fn format(text: &str) -> String {
     format_with(text, &FormatOptions::default())
 }
 
-fn with_external_bundles(names: &[&str]) -> FormatOptions {
-    FormatOptions {
-        external_bundles: names.iter().map(ToString::to_string).collect(),
-        ..FormatOptions::default()
-    }
-}
-
 /// Records have a field per line and canonical spacing.
 #[test]
 fn record() {
@@ -93,17 +86,42 @@ record VeryLong {
     ));
 }
 
-/// Tokens in attributes keep operators together and have spaces like Rust code.
+/// Tokens in attributes keep their spacing up to its length because it can matter to
+/// plugins.
 #[test]
 fn attribute_tokens() {
     insta::assert_snapshot!(format(
         r#"
-#[validate({1<=_ . size<=254})]
-#[validate({ matches ( _ , "^x$" ) && names[ 0 ] != -1.5 }, code = "format:x")]
-#[rust(tags = [ "a","b" ])]
+#[validate({ 1  <=  _.size<=254 })]
+#[demo({ !a::b::<c>(-x) && 1 . 5 ? ? }, tags = [ "a","b"
+])]
 wrapper Slug: string
 "#
     ));
+}
+
+/// Attributes of the schema are between its documentation and the imports.
+#[test]
+fn schema_attributes() {
+    let text = "//! Documentation.
+
+// A comment.
+#![demo(a = 1)]
+#![demo]
+// Another comment.
+
+import a::B
+";
+    assert_eq!(format(text), text);
+}
+
+/// Comments after an empty block are kept even if there are blank lines in the block.
+#[test]
+fn empty_blocks() {
+    assert_eq!(
+        format("record A {\n\n} // a\nvariant B {\n\n\n} // b\n"),
+        "record A {} // a\nvariant B {} // b\n"
+    );
 }
 
 /// Escape sequences in strings are preserved.
@@ -118,7 +136,7 @@ wrapper Quoted: string
 /// Imports are flattened, sorted, and grouped by bundle.
 #[test]
 fn imports() {
-    insta::assert_snapshot!(format_with(
+    insta::assert_snapshot!(format(
         "
 import b::B
 import ::core::attrs::Deprecated
@@ -126,8 +144,7 @@ import ::other::{Foo, a::*}
 import other::Bar
 import a::A
 import ::core::builtins::{uuid, date}
-",
-        &with_external_bundles(&["core", "other"]),
+"
     ));
 }
 

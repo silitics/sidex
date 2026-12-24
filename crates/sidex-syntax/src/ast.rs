@@ -18,6 +18,8 @@ use crate::tokens::Token;
 pub struct Schema {
     /// The documentation of the schema.
     pub docs: Docs,
+    /// The attributes `#![…]` of the schema.
+    pub attrs: Vec<Attr>,
     /// The items of the schema.
     pub items: Vec<Item>,
 }
@@ -284,7 +286,7 @@ impl fmt::Display for TypeExpr {
 pub struct Attr {
     /// The kind of the attribute.
     pub kind: AttrKind,
-    /// The span of the attribute without the surrounding `#[…]`.
+    /// The span of the attribute without the surrounding `#[…]` or `#![…]`.
     pub span: ir::Span,
 }
 
@@ -381,11 +383,17 @@ pub struct DocLine {
     pub span: ir::Span,
 }
 
-/// Formats the text without the whitespace around each line.
+/// Formats the text without the indentation that all lines have in common.
 impl fmt::Display for Docs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for line in &self.lines {
-            writeln!(f, "{}", line.text.trim())?;
+        let lines = self.lines.iter().map(|line| line.text.trim_end());
+        let indents = lines
+            .clone()
+            .filter(|line| !line.is_empty())
+            .map(|line| line.len() - line.trim_start_matches(' ').len());
+        let indent = indents.min().unwrap_or(0);
+        for line in lines {
+            writeln!(f, "{}", line.get(indent..).unwrap_or_default())?;
         }
         Ok(())
     }

@@ -1,6 +1,9 @@
 //! Lowering of syntax trees to the intermediate representation.
 
+use std::collections::HashMap;
+
 use sidex_diagnostics::Diagnostic;
+use sidex_diagnostics::Label;
 use sidex_ir as ir;
 use sidex_ir::ImportTarget;
 use sidex_syntax::ast;
@@ -30,9 +33,12 @@ pub(crate) fn lower(program: &Program, root: ir::BundleIdx) -> (ir::Ir, Vec<Scop
         let schema_idx = ir.insert_schema(
             ir::Schema::new(schema.bundle, schema.name.clone())
                 .with_docs(lower_docs(&schema.docs))
+                .with_attrs(lower_attrs(&schema.attrs))
                 .with_source(Some(schema.source))
                 .with_imports(scope.names().clone()),
         );
+        let names = schema.defs.iter().map(|&def| &program.def(def).ast.name);
+        check_unique("Definition", names);
         for &def in &schema.defs {
             let def = &program.def(def).ast;
             let types = TypeLowering {
@@ -47,11 +53,31 @@ pub(crate) fn lower(program: &Program, root: ir::BundleIdx) -> (ir::Ir, Vec<Scop
     (ir, scopes)
 }
 
+/// Reports names that occur more than once.
+fn check_unique<'a>(kind: &str, names: impl Iterator<Item = &'a ast::Identifier>) {
+    let mut first_spans = HashMap::<_, &ir::Span>::new();
+    for name in names {
+        if let Some(&first_span) = first_spans.get(name.as_str()) {
+            Diagnostic::error(format!("{kind} `{name}` is defined more than once."))
+                .with_labeled_span(Some(name.span.clone()), "defined again here")
+                .with_label(Label::new(
+                    ir::Span::clone(first_span),
+                    "first defined here",
+                ))
+                .emit();
+        } else {
+            first_spans.insert(name.as_str(), &name.span);
+        }
+    }
+}
+
 fn lower_def(schema: ir::SchemaIdx, def: &ast::Def, types: &TypeLowering<'_>) -> ir::Def {
+    check_unique("Type variable", def.vars.iter());
     let kind = match &def.kind {
         ast::DefKind::Alias(typ) => ir::DefKind::TypeAlias(ir::TypeAliasDef::new(types.lower(typ))),
         ast::DefKind::Opaque => ir::DefKind::OpaqueType(ir::OpaqueTypeDef::new()),
         ast::DefKind::Record(fields) => {
+            check_unique("Field", fields.iter().map(|field| &field.name));
             let fields = fields.iter().map(|field| {
                 ir::Field::new(lower_name(&field.name), types.lower(&field.typ))
                     .with_docs(lower_docs(&field.docs))
@@ -64,6 +90,7 @@ fn lower_def(schema: ir::SchemaIdx, def: &ast::Def, types: &TypeLowering<'_>) ->
             )
         }
         ast::DefKind::Variant(cases) => {
+            check_unique("Case", cases.iter().map(|case| &case.name));
             let cases = cases.iter().map(|case| {
                 ir::Variant::new(lower_name(&case.name))
                     .with_docs(lower_docs(&case.docs))
@@ -109,21 +136,26 @@ impl TypeLowering<'_> {
         match typ {
             ast::TypeExpr::Instance { path, args } => {
                 if let Some(var) = self.type_var(path) {
+                    check_arity(path, 0, args.len());
                     return ir::Type::new(ir::TypeKind::TypeVar(ir::TypeVarType::new(var)));
                 }
                 let Some(def) = self.resolve(path) else {
-                    return self.placeholder();
+                    return placeholder(self.program);
                 };
+                let arity = self.program.def(def.def).ast.vars.len();
+                if !check_arity(path, arity, args.len()) {
+                    return placeholder(self.program);
+                }
                 instance(def, args.iter().map(|arg| self.lower(arg)).collect())
             }
             ast::TypeExpr::Sequence(element) => {
-                instance(self.builtin("Sequence"), vec![self.lower(element)])
+                instance(builtin(self.program, "Sequence"), vec![self.lower(element)])
             }
             ast::TypeExpr::Map { key, value } => {
                 let args = vec![self.lower(key), self.lower(value)];
-                instance(self.builtin("Map"), args)
+                instance(builtin(self.program, "Map"), args)
             }
-            ast::TypeExpr::Missing => self.placeholder(),
+            ast::TypeExpr::Missing => placeholder(self.program),
         }
     }
 
@@ -159,16 +191,33 @@ impl TypeLowering<'_> {
             .emit();
         None
     }
+}
 
-    /// A type for types with an error, which has been reported.
-    fn placeholder(&self) -> ir::Type {
-        instance(self.builtin("json"), Vec::new())
-    }
+/// A type for types with an error, which has been reported.
+pub(crate) fn placeholder(program: &Program) -> ir::Type {
+    instance(builtin(program, "json"), Vec::new())
+}
 
-    fn builtin(&self, name: &str) -> ir::DefRef {
-        let def = self.program.find_def(self.program.builtins(), name);
-        def.expect("the standard library should contain all types with special syntax")
+fn builtin(program: &Program, name: &str) -> ir::DefRef {
+    let def = program.find_def(program.builtins(), name);
+    def.expect("the standard library should contain all types with special syntax")
+}
+
+/// Reports a type with the wrong number of arguments.
+///
+/// Returns whether the number is right.
+fn check_arity(path: &ast::Path, expected: usize, actual: usize) -> bool {
+    if expected == actual {
+        return true;
     }
+    let plural = if expected == 1 { "" } else { "s" };
+    let span = path.segments.last().map(|segment| segment.span.clone());
+    Diagnostic::error(format!(
+        "`{path}` takes {expected} type argument{plural}, but there are {actual}."
+    ))
+    .with_labeled_span(span, "wrong number of type arguments")
+    .emit();
+    false
 }
 
 fn instance(def: ir::DefRef, args: Vec<ir::Type>) -> ir::Type {

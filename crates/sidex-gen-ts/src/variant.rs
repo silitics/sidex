@@ -33,12 +33,17 @@ impl Payload {
         typ: &ir::Type,
     ) -> Self {
         let content = attrs.content_name(case_attrs).to_owned();
-        if attrs.tagged != JsonTaggedAttr::Internally || case_attrs.content.is_some() {
-            Self::Field(content)
-        } else if unit.wrapped_record(typ).is_some() {
-            Self::Merged
-        } else {
+        if attrs.is_payload_merged(unit, case_attrs, typ) {
+            return Self::Merged;
+        }
+        let is_type_var = matches!(unit.resolve_aliases(typ).kind, ir::TypeKind::TypeVar(_));
+        let is_inferred = attrs.tagged == JsonTaggedAttr::Internally
+            && case_attrs.content.is_none()
+            && is_type_var;
+        if is_inferred {
             Self::Inferred(content)
+        } else {
+            Self::Field(content)
         }
     }
 }
@@ -113,17 +118,6 @@ fn case_type(
     match Payload::new(unit, attrs, case_attrs, typ) {
         Payload::Merged => merged,
         Payload::Field(content) => nested(&content),
-        Payload::Inferred(content) if contains_var(&unit.resolve_aliases(typ)) => {
-            TypeExpr::union([nested(&content), merged])
-        }
-        Payload::Inferred(content) => nested(&content),
-    }
-}
-
-/// Whether `typ` contains a type variable.
-fn contains_var(typ: &ir::Type) -> bool {
-    match &typ.kind {
-        ir::TypeKind::TypeVar(_) => true,
-        ir::TypeKind::Instance(instance) => instance.subst.iter().any(contains_var),
+        Payload::Inferred(content) => TypeExpr::union([nested(&content), merged]),
     }
 }

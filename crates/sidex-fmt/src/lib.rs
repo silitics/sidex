@@ -36,8 +36,6 @@ pub struct FormatOptions {
     pub max_width: usize,
     /// The number of spaces per level of indentation.
     pub indent: usize,
-    /// The names of the bundles that the schema can import from.
-    pub external_bundles: HashSet<String>,
     /// The imports to remove, given by their full paths, such as `::bundle::schema::*`.
     pub excluded_imports: HashSet<String>,
 }
@@ -47,7 +45,6 @@ impl Default for FormatOptions {
         Self {
             max_width: 80,
             indent: 4,
-            external_bundles: HashSet::new(),
             excluded_imports: HashSet::new(),
         }
     }
@@ -83,7 +80,9 @@ pub fn format(text: &str, options: &FormatOptions) -> Result<String, SyntaxError
         return Err(SyntaxError { report });
     }
 
-    let ast::Schema { docs, items, .. } = &parsed.schema;
+    let ast::Schema {
+        docs, attrs, items, ..
+    } = &parsed.schema;
     let (header, mut trivia) = parsed.trivia.split_at(header_len(&parsed));
     let mut imports = Vec::new();
     let mut defs = Vec::new();
@@ -110,6 +109,10 @@ pub fn format(text: &str, options: &FormatOptions) -> Result<String, SyntaxError
         printer.trivia_before(line.span.start);
         printer.line(format_args!("//!{}", line.text));
     }
+    if let Some(first) = attrs.first() {
+        printer.trivia_before(first.span.start);
+        printer.attrs("#!", attrs);
+    }
     printer.trivia_before(usize::MAX);
     printer.separate();
     printer.imports(imports);
@@ -123,12 +126,12 @@ pub fn format(text: &str, options: &FormatOptions) -> Result<String, SyntaxError
 
 /// The number of leading trivia that belong to the schema instead of its first item.
 ///
-/// These are the trivia up to the documentation of the schema or the last blank line.
+/// These are the trivia up to the documentation and the attributes of the schema, or the
+/// last blank line.
 fn header_len(parsed: &sidex_syntax::Parsed) -> usize {
-    let docs_end = match &parsed.schema.docs.lines[..] {
-        [.., last] => last.span.end,
-        [] => 0,
-    };
+    let docs_end = parsed.schema.docs.lines.last().map(|line| line.span.end);
+    let attrs_end = parsed.schema.attrs.last().map(|attr| attr.span.end);
+    let end = docs_end.max(attrs_end).unwrap_or(0);
     let first_start = match &parsed.schema.items[..] {
         [first, ..] => first.span().start,
         [] => usize::MAX,
@@ -138,7 +141,7 @@ fn header_len(parsed: &sidex_syntax::Parsed) -> usize {
         .iter()
         .rposition(|trivia| trivia.kind == TriviaKind::BlankLine);
     let blank_line_len = blank_line.map_or(0, |idx| idx + 1);
-    blank_line_len.max(trivia_len(trivia, docs_end))
+    blank_line_len.max(trivia_len(trivia, end))
 }
 
 /// The number of `trivia` that belong to `item`.

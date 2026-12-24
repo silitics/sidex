@@ -35,7 +35,7 @@ impl<'a> Printer<'a> {
     fn def(&mut self, def: &ast::Def) {
         let end = def.span.end;
         self.docs(&def.docs);
-        self.attrs(&def.attrs);
+        self.attrs("#", &def.attrs);
         self.comments_before(head_end(def));
         let mut head = format!("{} {}", def.kind.keyword(), def.name);
         if !def.vars.is_empty() {
@@ -61,6 +61,8 @@ impl<'a> Printer<'a> {
     /// Prints a block with the members of a definition that ends at `end`.
     fn members(&mut self, head: &str, members: &[Member<'_>], end: usize) {
         if members.is_empty() && !self.has_comment_before(end) {
+            // Skip blank lines so that a comment after the block comes next.
+            self.comments_before(end);
             self.line(format_args!("{head} {{}}"));
             return;
         }
@@ -71,7 +73,7 @@ impl<'a> Printer<'a> {
         for (idx, member) in members.iter().enumerate() {
             self.trivia_before(member.start);
             self.docs(member.docs);
-            self.attrs(member.attrs);
+            self.attrs("#", member.attrs);
             self.comments_before(member.end);
             self.line(format_args!("{},", member.text));
             self.trailing_comment(start_of(idx + 1));

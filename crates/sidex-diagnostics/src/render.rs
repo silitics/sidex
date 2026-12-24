@@ -94,6 +94,7 @@ fn to_report_kind(severity: Severity) -> ariadne::ReportKind {
 pub fn render<W: io::Write>(
     cache: &mut Cache<'_>,
     diagnostic: &Diagnostic,
+    has_color: bool,
     mut writer: W,
 ) -> io::Result<()> {
     let src_id = diagnostic.span.as_ref().map(|span| span.src);
@@ -103,7 +104,8 @@ pub fn render<W: io::Write>(
         .map(|span| span.start)
         .unwrap_or_default();
     let mut builder =
-        ariadne::Report::<Span>::build(to_report_kind(diagnostic.severity), src_id, offset);
+        ariadne::Report::<Span>::build(to_report_kind(diagnostic.severity), src_id, offset)
+            .with_config(ariadne::Config::default().with_color(has_color));
     builder.set_message(diagnostic.message());
     builder.add_labels(diagnostic.labels.iter().map(|label| {
         ariadne::Label::new(label.span().clone().into()).with_message(&label.message)

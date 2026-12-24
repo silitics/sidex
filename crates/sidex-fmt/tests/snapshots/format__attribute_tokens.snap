@@ -1,8 +1,7 @@
 ---
 source: crates/sidex-fmt/tests/format.rs
-expression: "format(r#\"\n#[validate({1<=_ . size<=254})]\n#[validate({ matches ( _ , \"^x$\" ) && names[ 0 ] != -1.5 }, code = \"format:x\")]\n#[rust(tags = [ \"a\",\"b\" ])]\nwrapper Slug: string\n\"#)"
+expression: "format(r#\"\n#[validate({ 1  <=  _.size<=254 })]\n#[demo({ !a::b::<c>(-x) && 1 . 5 ? ? }, tags = [ \"a\",\"b\"\n])]\nwrapper Slug: string\n\"#)"
 ---
-#[validate({ 1 <= _.size <= 254 })]
-#[validate({ matches(_, "^x$") && names[0] != -1.5 }, code = "format:x")]
-#[rust(tags = ["a", "b"])]
+#[validate({ 1 <= _.size<=254 })]
+#[demo({ !a::b::<c>(-x) && 1 . 5 ? ? }, tags = [ "a","b" ])]
 wrapper Slug: string

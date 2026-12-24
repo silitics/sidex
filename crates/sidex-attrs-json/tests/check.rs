@@ -87,11 +87,6 @@ fn rejects_duplicate_json_field_names() {
             "Envelope.nested.payload.value",
             "Envelope.value",
         ),
-        (
-            "record Envelope { value: string, #[json(inline)] recursive: Envelope }",
-            "Envelope.recursive.value",
-            "Envelope.value",
-        ),
     ] {
         assert_eq!(
             errors(source),
@@ -173,6 +168,61 @@ fn accepts_distinct_json_field_names() {
     assert_eq!(errors(source), Vec::<String>::new());
 }
 
+/// Flattening a record that is inlined into itself would never end.
+#[test]
+fn rejects_recursive_json_inline_fields() {
+    for source in [
+        "record A { value: string, #[json(inline)] a: A }",
+        "wrapper W: A record A { #[json(inline)] w: W } variant V { A: A }",
+        "record A { #[json(inline)] b: B } record B { #[json(inline)] c: C, b?: B } record C { c?: C }
+         record D { #[json(inline)] a: A, #[json(inline)] d: D }",
+    ] {
+        let errors = errors(source);
+        assert_eq!(errors.len(), 1, "{source} {errors:?}");
+        assert!(errors[0].contains("is inlined into itself"), "{errors:?}");
+    }
+}
+
+/// The JSON names of cases must tell them apart unless the payload does.
+#[test]
+fn rejects_duplicate_json_case_names() {
+    let source = r#"variant V { A, #[json(name = "A")] B }"#;
+    assert_eq!(
+        errors(source),
+        ["The cases `A` and `B` have the same JSON name `A`."]
+    );
+    let source =
+        r#"#[json(tagged = implicitly)] variant V { A: string, #[json(name = "A")] B: u8 }"#;
+    assert_eq!(errors(source), [""; 0]);
+}
+
+/// The tag and the payload of a case need different keys.
+#[test]
+fn rejects_equal_json_tag_and_content() {
+    for source in [
+        r#"#[json(tagged = adjacently, tag = "x", content = "x")] variant V { A: string }"#,
+        r#"#[json(tag = "content")] variant V { A: string }"#,
+        r#"#[json(tag = "x")] variant V { #[json(content = "x")] A: P } record P {}"#,
+    ] {
+        let errors = errors(source);
+        assert!(
+            matches!(&errors[..], [error] if error.contains("have the same JSON name")),
+            "{source} {errors:?}"
+        );
+    }
+}
+
+/// Arguments of opaque types are checked like all others.
+#[test]
+fn rejects_unknown_json_types() {
+    for source in [
+        r#"#[json(type = "strnig")] opaque A"#,
+        "#[json(type = 5)] opaque A",
+    ] {
+        assert_eq!(errors(source).len(), 1, "{source}");
+    }
+}
+
 /// Internal tags reserve their key across renamed and nested generic payload fields.
 #[test]
 fn rejects_json_tag_collisions() {
@@ -193,7 +243,8 @@ fn rejects_json_tag_collisions() {
     ] {
         let source = format!(
             "{payload}\nalias Alias<T>: T\nwrapper Wrapped<T>: T\n\
-             #[json(tag = \"kind\")] variant Choice<T> {{ Case: Wrapped<Alias<Payload<T>>> }}"
+             #[json(tag = \"kind\")]
+             variant Choice<T> {{ Case: Alias<Payload<T>>, Nested: Wrapped<Payload<T>> }}"
         );
         assert_eq!(
             errors(&source),

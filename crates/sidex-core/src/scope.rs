@@ -116,8 +116,7 @@ impl<'p> Scope<'p> {
                 }
             }
             ImportTarget::Schema(schema) => {
-                // If there are multiple definitions with the same name, the last one wins.
-                for &def in program[*schema].defs.iter().rev() {
+                for &def in &program[*schema].defs {
                     let name = program.def(def).ast.name.as_str();
                     self.insert(name, ImportTarget::Def(program.def_ref(def)));
                 }

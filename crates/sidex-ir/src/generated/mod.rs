@@ -12,7 +12,7 @@ pub mod ir {
     #[doc = "An arbitrary, schema-validated Sidex value.\n\nUsed by `typed_attrs` to carry the parsed result of a plugin's typed\nattribute schema in the JSON representation of the schema's types.\nProducers and consumers communicate through this representation, validated\nat IR build time against the plugin's Sidex schema.\n"]
     pub type Value = ::sidex::types::JsonValue;
     #[doc = "Uniquely identifies a source in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct SourceIdx(pub(crate) usize);
     impl ::std::convert::From<SourceIdx> for usize {
         fn from(wrapped: SourceIdx) -> Self {
@@ -34,6 +34,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -54,7 +56,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a bundle in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct BundleIdx(pub(crate) usize);
     impl ::std::convert::From<BundleIdx> for usize {
         fn from(wrapped: BundleIdx) -> Self {
@@ -76,6 +78,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -96,7 +100,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a schema in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct SchemaIdx(pub(crate) usize);
     impl ::std::convert::From<SchemaIdx> for usize {
         fn from(wrapped: SchemaIdx) -> Self {
@@ -118,6 +122,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -138,7 +144,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a definition in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct DefIdx(pub(crate) usize);
     impl ::std::convert::From<DefIdx> for usize {
         fn from(wrapped: DefIdx) -> Self {
@@ -160,6 +166,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -180,7 +188,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a type variable in a definition.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct TypeVarIdx(pub(crate) usize);
     impl ::std::convert::From<TypeVarIdx> for usize {
         fn from(wrapped: TypeVarIdx) -> Self {
@@ -202,6 +210,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -3108,7 +3118,7 @@ pub mod ir {
             self
         }
     }
-    #[doc = "An abstract type kind.\n\nBuilt-in types like `[T]`, `[K: V]`, and `()` are represented as\ninstantiations of `core::builtins::Sequence`, `core::builtins::Map`,\nand `core::builtins::unit`. There is no separate variant for them.\n"]
+    #[doc = "An abstract type kind.\n\nThe types `[T]` and `[K: V]` are represented as instantiations of\n`core::builtins::Sequence` and `core::builtins::Map`.\n"]
     #[derive(Clone, Debug)]
     pub enum TypeKind {
         #[doc = "A type to be determined via substitution of the respective type variable.\n"]
@@ -3118,7 +3128,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for TypeKind {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TypeKind" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("TypeVar" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TypeVarType >) ,) . with_docs ("A type to be determined via substitution of the respective type variable.\n") , :: sidex :: shape :: CaseShape :: new ("Instance" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < InstanceType >) ,) . with_docs ("An instantiation of a type defined in some schema.\n")]))) . with_docs ("An abstract type kind.\n\nBuilt-in types like `[T]`, `[K: V]`, and `()` are represented as\ninstantiations of `core::builtins::Sequence`, `core::builtins::Map`,\nand `core::builtins::unit`. There is no separate variant for them.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TypeKind" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("TypeVar" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TypeVarType >) ,) . with_docs ("A type to be determined via substitution of the respective type variable.\n") , :: sidex :: shape :: CaseShape :: new ("Instance" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < InstanceType >) ,) . with_docs ("An instantiation of a type defined in some schema.\n")]))) . with_docs ("An abstract type kind.\n\nThe types `[T]` and `[K: V]` are represented as instantiations of\n`core::builtins::Sequence` and `core::builtins::Map`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for TypeKind {
@@ -3371,9 +3381,9 @@ pub mod ir {
     pub struct Span {
         #[doc = "The source.\n"]
         pub src: SourceIdx,
-        #[doc = "The start character.\n"]
+        #[doc = "The position of the first character.\n"]
         pub start: usize,
-        #[doc = "The included end character.\n"]
+        #[doc = "The position after the last character.\n"]
         pub end: usize,
     }
     #[automatically_derived]
@@ -3384,9 +3394,9 @@ pub mod ir {
                 ::sidex::shape::FieldShape::new("src", ::sidex::shape::shape_of::<SourceIdx>)
                     .with_docs("The source.\n"),
                 ::sidex::shape::FieldShape::new("start", ::sidex::shape::shape_of::<usize>)
-                    .with_docs("The start character.\n"),
+                    .with_docs("The position of the first character.\n"),
                 ::sidex::shape::FieldShape::new("end", ::sidex::shape::shape_of::<usize>)
-                    .with_docs("The included end character.\n"),
+                    .with_docs("The position after the last character.\n"),
             ])),
         )
         .with_docs("A *span* identifies a range of text in a source.\n")
@@ -3923,12 +3933,12 @@ pub mod ir {
         String(::std::string::String),
         #[doc = "A `::`-separated path.\n"]
         Path(::std::string::String),
-        #[doc = "A `{ … }`-form value carrying source verbatim.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n"]
+        #[doc = "A `{ … }`-form value carrying tokens as text.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n"]
         Tokens(TokensValue),
     }
     #[automatically_derived]
     impl ::sidex::Shaped for AttrValue {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::AttrValue" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bool" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < bool >) ,) . with_docs ("A boolean value.\n") , :: sidex :: shape :: CaseShape :: new ("Number" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A numeric value (kept as a string to avoid lossy conversion).\n") , :: sidex :: shape :: CaseShape :: new ("String" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A string value.\n") , :: sidex :: shape :: CaseShape :: new ("Path" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A `::`-separated path.\n") , :: sidex :: shape :: CaseShape :: new ("Tokens" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TokensValue >) ,) . with_docs ("A `{ … }`-form value carrying source verbatim.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n")]))) . with_docs ("The value of an assign attribute.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::AttrValue" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bool" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < bool >) ,) . with_docs ("A boolean value.\n") , :: sidex :: shape :: CaseShape :: new ("Number" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A numeric value (kept as a string to avoid lossy conversion).\n") , :: sidex :: shape :: CaseShape :: new ("String" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A string value.\n") , :: sidex :: shape :: CaseShape :: new ("Path" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A `::`-separated path.\n") , :: sidex :: shape :: CaseShape :: new ("Tokens" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TokensValue >) ,) . with_docs ("A `{ … }`-form value carrying tokens as text.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n")]))) . with_docs ("The value of an assign attribute.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for AttrValue {
@@ -3992,18 +4002,18 @@ pub mod ir {
             out.ok_or_else(|| ::sidex::DecodeError::new("missing case"))
         }
     }
-    #[doc = "A `{ … }`-form attribute value.\n\nCarries the verbatim source text between the `{` and `}` (both excluded)\nalong with the span covering that text. Plugin codegens parse the text\nwith their own grammar.\n"]
+    #[doc = "A `{ … }`-form attribute value.\n\nCarries the text of the tokens between the `{` and `}` (both excluded)\nalong with the span covering those tokens. Plugin codegens parse the text\nwith their own grammar.\n"]
     #[derive(Clone, Debug)]
     #[non_exhaustive]
     pub struct TokensValue {
-        #[doc = "Verbatim source between the surrounding `{` and `}`, both excluded.\n"]
+        #[doc = "The tokens between the surrounding `{` and `}`, both excluded.\n"]
         pub text: ::std::string::String,
         #[doc = "Span of `text` within the originating source.\n"]
         pub span: ::std::option::Option<Span>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for TokensValue {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TokensValue" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("text" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("Verbatim source between the surrounding `{` and `}`, both excluded.\n") , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("Span of `text` within the originating source.\n") . optional ()]))) . with_docs ("A `{ … }`-form attribute value.\n\nCarries the verbatim source text between the `{` and `}` (both excluded)\nalong with the span covering that text. Plugin codegens parse the text\nwith their own grammar.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TokensValue" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("text" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The tokens between the surrounding `{` and `}`, both excluded.\n") , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("Span of `text` within the originating source.\n") . optional ()]))) . with_docs ("A `{ … }`-form attribute value.\n\nCarries the text of the tokens between the `{` and `}` (both excluded)\nalong with the span covering those tokens. Plugin codegens parse the text\nwith their own grammar.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for TokensValue {

@@ -29,6 +29,7 @@ const SCHEMA_EXTENSION: &str = "sidex";
 
 /// The manifest of a bundle.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Manifest {
     /// The metadata of the bundle.
@@ -70,6 +71,7 @@ impl Manifest {
 
 /// A dependency of a bundle.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Dependency {
     /// The path of the bundle relative to the bundle with the dependency.

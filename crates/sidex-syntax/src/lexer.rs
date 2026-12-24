@@ -31,7 +31,8 @@ pub(crate) fn lex(src: ir::SourceIdx, text: &str) -> Lexed {
     let mut lexer = Lexer {
         src,
         chars: &chars,
-        pos: 0,
+        // Some editors add a byte order mark.
+        pos: usize::from(text.starts_with('\u{feff}')),
         is_line_start: true,
         tokens: Vec::new(),
         trivia: Vec::new(),
@@ -150,9 +151,11 @@ impl Lexer<'_> {
     fn line_comment(&mut self) -> Option<TokenKind> {
         let start = self.pos;
         self.pos += 2;
-        let doc_kind = match self.peek(0) {
-            Some('/') => Some(DocKind::Outer),
-            Some('!') => Some(DocKind::Inner),
+        let doc_kind = match (self.peek(0), self.peek(1)) {
+            // Lines of slashes are separators.
+            (Some('/'), Some('/')) => None,
+            (Some('/'), _) => Some(DocKind::Outer),
+            (Some('!'), _) => Some(DocKind::Inner),
             _ => None,
         };
         if doc_kind.is_some() {

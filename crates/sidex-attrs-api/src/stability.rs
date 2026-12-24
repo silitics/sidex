@@ -3,7 +3,9 @@
 use sidex_diagnostics::Result;
 use sidex_ir as ir;
 
-use crate::raw;
+use crate::Deprecated;
+use crate::Since;
+use crate::Unstable;
 
 /// The lifecycle attributes of a definition, field, variant case, or schema.
 #[derive(Clone, Debug, Default)]
@@ -23,61 +25,13 @@ impl Stability {
     }
 }
 
-/// Arguments of a `#[deprecated]` attribute.
-#[derive(Clone, Debug, Default)]
-pub struct Deprecated {
-    /// Version that deprecated the item.
-    pub since: Option<String>,
-    /// Migration guidance.
-    pub note: Option<String>,
-    /// Version that removes the item.
-    pub remove_in: Option<String>,
-}
-
-/// Arguments of an `#[unstable]` attribute.
-#[derive(Clone, Debug, Default)]
-pub struct Unstable {
-    /// Identifier of the unstable feature that the item belongs to.
-    pub feature: Option<String>,
-    /// Rationale.
-    pub note: Option<String>,
-    /// Link to a tracking issue.
-    pub issue: Option<String>,
-}
-
-/// Arguments of a `#[since]` attribute.
-#[derive(Clone, Debug)]
-pub struct Since {
-    /// Version that introduced the item.
-    pub version: String,
-}
-
 /// Reads the lifecycle attributes from the typed attributes of any item.
 pub fn stability_of(typed_attrs: &ir::TypedAttrs) -> Result<Stability> {
     // The attribute records of all targets have the same fields.
-    let deprecated = ir::decode_typed_attrs::<raw::DefDeprecated>(typed_attrs, "deprecated")?;
-    let unstable = ir::decode_typed_attrs::<raw::DefUnstable>(typed_attrs, "unstable")?;
-    let since = ir::decode_typed_attrs::<raw::DefSince>(typed_attrs, "since")?;
     Ok(Stability {
-        deprecated: deprecated.map(|attr| {
-            Deprecated {
-                since: attr.since,
-                note: attr.note,
-                remove_in: attr.remove_in,
-            }
-        }),
-        unstable: unstable.map(|attr| {
-            Unstable {
-                feature: attr.feature,
-                note: attr.note,
-                issue: attr.issue,
-            }
-        }),
-        since: since.map(|attr| {
-            Since {
-                version: attr.version,
-            }
-        }),
+        deprecated: ir::decode_typed_attrs(typed_attrs, "deprecated")?,
+        unstable: ir::decode_typed_attrs(typed_attrs, "unstable")?,
+        since: ir::decode_typed_attrs(typed_attrs, "since")?,
     })
 }
 

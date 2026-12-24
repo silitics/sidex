@@ -11,6 +11,8 @@
 //! | `core::attrs::Tokens` | `name = { … }`, or `{ … }` without the name |
 //! | `[Tokens]`            | `name = { … }`                              |
 //! | `[string]`            | `name(item, …)`                             |
+//! | `string`              | `name = "value"`, or `name = path`          |
+//! | A number              | `name = 1`                                  |
 //! | Any other type        | `name = value`, or `name` for `true`        |
 //!
 //! Arguments for sequences can occur multiple times.
@@ -23,6 +25,7 @@ use std::collections::BTreeMap;
 use sidex::formats::json;
 use sidex::types::JsonValue;
 use sidex_diagnostics::Diagnostic;
+use sidex_diagnostics::Result;
 use sidex_ir as ir;
 use sidex_ir::Builtin;
 use sidex_ir::ImportTarget;
@@ -31,8 +34,6 @@ use sidex_ir::TypedAttrs;
 use crate::attrs::registry::AttrTarget;
 use crate::attrs::registry::PluginRegistry;
 use crate::scope::Scope;
-
-type Result<T> = std::result::Result<T, Box<Diagnostic>>;
 
 /// Parses the attributes of the items in a schema.
 pub(crate) struct AttrParser<'a> {
@@ -50,7 +51,8 @@ enum ArgSyntax<'a> {
     Tokens,
     TokensSequence,
     StringSequence,
-    Value,
+    /// A single value, which is unrestricted if the type is not built in.
+    Value(Option<Builtin>),
 }
 
 impl<'a> AttrParser<'a> {
@@ -73,7 +75,8 @@ impl<'a> AttrParser<'a> {
         let mut by_plugin = BTreeMap::<_, Vec<_>>::new();
         for attr in attrs {
             if let ir::AttrKind::Path(plugin)
-            | ir::AttrKind::List(ir::AttrList { path: plugin, .. }) = &attr.kind
+            | ir::AttrKind::List(ir::AttrList { path: plugin, .. })
+            | ir::AttrKind::Assign(ir::AttrAssign { path: plugin, .. }) = &attr.kind
             {
                 by_plugin.entry(plugin.as_str()).or_default().push(attr);
             }
@@ -81,6 +84,9 @@ impl<'a> AttrParser<'a> {
         let mut typed_attrs = TypedAttrs::new();
         for (plugin, attrs) in by_plugin {
             let Some(schema) = self.registry.get(plugin, target) else {
+                if self.registry.contains(plugin) {
+                    report_unsupported(plugin, target, attrs[0]);
+                }
                 continue;
             };
             let value = if schema.is_repeated {
@@ -126,13 +132,7 @@ impl<'a> AttrParser<'a> {
         for attr in attrs {
             let args = match &attr.kind {
                 ir::AttrKind::List(list) => &list.args[..],
-                ir::AttrKind::Path(path) => {
-                    if record.fields.iter().any(|field| !field.is_optional) {
-                        let message = format!("`{path}` requires arguments.");
-                        return Err(error(attr, message));
-                    }
-                    &[]
-                }
+                ir::AttrKind::Path(_) => &[],
                 ir::AttrKind::Assign(_) | ir::AttrKind::Value(_) => {
                     let message = format!("Expected arguments between parentheses, not `{attr}`.");
                     return Err(error(attr, message));
@@ -141,6 +141,11 @@ impl<'a> AttrParser<'a> {
             for arg in args {
                 self.parse_arg(arg, def, record, &mut values)?;
             }
+        }
+        let mut fields = record.fields.iter();
+        if let Some(field) = fields.find(|field| !field.is_optional && !values.contains(field)) {
+            let message = format!("The argument `{}` is missing.", arg_name(field));
+            return Err(error(attrs[0], message));
         }
         Ok(values.into_json())
     }
@@ -188,7 +193,7 @@ impl<'a> AttrParser<'a> {
             ArgSyntax::Tokens => values.insert(field, parse_tokens(arg)?),
             ArgSyntax::TokensSequence => values.extend(field, [parse_tokens(arg)?]),
             ArgSyntax::StringSequence => values.extend(field, parse_strings(arg, field)?),
-            ArgSyntax::Value => values.insert(field, parse_value(arg)?),
+            ArgSyntax::Value(builtin) => values.insert(field, parse_value(arg, builtin)?),
         }
         Ok(())
     }
@@ -196,7 +201,7 @@ impl<'a> AttrParser<'a> {
     fn arg_syntax(&self, field: &ir::Field) -> ArgSyntax<'a> {
         let typ = self.ir.resolve_aliases(&field.typ);
         let ir::TypeKind::Instance(instance) = &typ.kind else {
-            return ArgSyntax::Value;
+            return ArgSyntax::Value(None);
         };
         let def = &self.ir[instance.def];
         match &def.kind {
@@ -219,7 +224,7 @@ impl<'a> AttrParser<'a> {
         } else if self.is_core_attr(def, "Tokens") {
             ArgSyntax::Tokens
         } else {
-            ArgSyntax::Value
+            ArgSyntax::Value(self.ir.builtin(def))
         }
     }
 
@@ -261,6 +266,11 @@ impl<'a> Values<'a> {
     fn extend(&mut self, field: &'a ir::Field, items: impl IntoIterator<Item = JsonValue>) {
         let sequence = self.sequences.entry(field.name.as_str()).or_default();
         sequence.extend(items);
+    }
+
+    fn contains(&self, field: &ir::Field) -> bool {
+        let name = field.name.as_str();
+        self.single.contains_key(name) || self.sequences.contains_key(name)
     }
 
     fn into_json(self) -> JsonValue {
@@ -331,22 +341,34 @@ fn parse_strings(arg: &ir::Attr, field: &ir::Field) -> Result<Vec<JsonValue>> {
     items.collect()
 }
 
-fn parse_value(arg: &ir::Attr) -> Result<JsonValue> {
-    let assign = match &arg.kind {
-        ir::AttrKind::Assign(assign) => assign,
-        ir::AttrKind::Path(_) => return Ok(JsonValue::Bool(true)),
+/// Parses a single value, which must be of the type `builtin` if there is one.
+fn parse_value(arg: &ir::Attr, builtin: Option<Builtin>) -> Result<JsonValue> {
+    let value = match &arg.kind {
+        ir::AttrKind::Path(_) => JsonValue::Bool(true),
+        ir::AttrKind::Assign(assign) => {
+            match &assign.value {
+                ir::AttrValue::Bool(value) => JsonValue::from(*value),
+                ir::AttrValue::Number(number) => {
+                    json::from_str(number).unwrap_or_else(|_| JsonValue::from(number.as_str()))
+                }
+                ir::AttrValue::String(value) | ir::AttrValue::Path(value) => {
+                    JsonValue::from(value.as_str())
+                }
+                ir::AttrValue::Tokens(tokens) => tokens_to_json(tokens),
+            }
+        }
         _ => return Err(error(arg, "Expected a value, `name = value`.")),
     };
-    Ok(match &assign.value {
-        ir::AttrValue::Bool(value) => JsonValue::from(*value),
-        ir::AttrValue::Number(number) => {
-            json::from_str(number).unwrap_or_else(|_| JsonValue::from(number.as_str()))
-        }
-        ir::AttrValue::String(value) | ir::AttrValue::Path(value) => {
-            JsonValue::from(value.as_str())
-        }
-        ir::AttrValue::Tokens(tokens) => tokens_to_json(tokens),
-    })
+    let (is_valid, expected) = match builtin {
+        Some(Builtin::String) => (value.as_str().is_some(), "a string"),
+        Some(Builtin::Bool) => (value.as_bool().is_some(), "`true` or `false`"),
+        Some(builtin) if builtin.is_number() => (value.as_number().is_some(), "a number"),
+        _ => (true, "a value"),
+    };
+    if !is_valid {
+        return Err(error(arg, format!("Expected {expected}, `name = value`.")));
+    }
+    Ok(value)
 }
 
 /// Returns the path of an argument `name = path`.
@@ -391,6 +413,14 @@ fn field_options(field: &ir::Field) -> impl Iterator<Item = &ir::Attr> {
         }
     });
     options.flatten()
+}
+
+/// Reports attributes of a plugin for an item that it has no attributes for.
+fn report_unsupported(plugin: &str, target: AttrTarget, attr: &ir::Attr) {
+    let message = format!("`{plugin}` does not apply to {}.", target.plural());
+    Diagnostic::warning(message)
+        .with_labeled_span(attr.span.clone(), "this attribute is ignored")
+        .emit();
 }
 
 fn error(attr: &ir::Attr, message: impl Into<String>) -> Box<Diagnostic> {

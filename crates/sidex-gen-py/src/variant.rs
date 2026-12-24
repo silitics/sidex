@@ -229,8 +229,9 @@ impl Models<'_> {
         let Some(typ) = &case.def.typ else {
             return Ok(model(case, fields, None));
         };
-        let is_merged =
-            self.attrs.tagged == JsonTaggedAttr::Internally && case.attrs.content.is_none();
+        let is_merged = self
+            .attrs
+            .is_payload_merged(self.ctx.unit, &case.attrs, typ);
         let resolved = self.ctx.unit.resolve_aliases(typ);
         let payload = if is_merged
             && let ir::TypeKind::Instance(instance) = &resolved.kind

@@ -14,7 +14,6 @@ use sidex_ir as ir;
 /// Corresponds to the variant `AttrTarget` in `lib/core/schemas/attrs.sidex`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AttrTarget {
-    /// A schema, which cannot have attributes yet.
     Schema,
     /// A definition of any kind.
     Def,
@@ -28,6 +27,21 @@ pub(crate) enum AttrTarget {
 }
 
 impl AttrTarget {
+    /// The items at the position, for messages.
+    pub(crate) fn plural(self) -> &'static str {
+        match self {
+            Self::Schema => "schemas",
+            Self::Def => "definitions",
+            Self::Alias => "aliases",
+            Self::Opaque => "opaque types",
+            Self::Record => "records",
+            Self::Variant => "variants",
+            Self::Wrapper => "wrappers",
+            Self::Field => "fields",
+            Self::VariantCase => "cases",
+        }
+    }
+
     fn from_path(path: &str) -> Option<Self> {
         Some(match path {
             "Schema" | "schema" => Self::Schema,
@@ -91,7 +105,20 @@ impl<'ir> PluginRegistry<'ir> {
     }
 
     pub(crate) fn get(&self, plugin: &'ir str, target: AttrTarget) -> Option<AttrSchema<'ir>> {
-        self.schemas.get(&(plugin, target)).copied()
+        // Schemas for a kind of definition have precedence over schemas for any definition.
+        let targets = match target {
+            AttrTarget::Schema | AttrTarget::Field | AttrTarget::VariantCase => {
+                [Some(target), None]
+            }
+            _ => [Some(target), Some(AttrTarget::Def)],
+        };
+        let mut targets = targets.into_iter().flatten();
+        targets.find_map(|target| self.schemas.get(&(plugin, target)).copied())
+    }
+
+    /// Whether the plugin has attributes for any target.
+    pub(crate) fn contains(&self, plugin: &str) -> bool {
+        self.schemas.keys().any(|(other, _)| *other == plugin)
     }
 }
 

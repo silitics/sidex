@@ -10,12 +10,6 @@ use crate::Type;
 use crate::TypeKind;
 
 impl Ir {
-    /// Replace the type variables of `typ` with the arguments `subst`, which
-    /// are ordered by type variable index.
-    pub fn apply_subst(&self, typ: &Type, subst: &[Type]) -> Type {
-        typ.substitute(subst)
-    }
-
     /// Replace every alias in `typ`, including its type arguments, with the
     /// aliased type.
     pub fn resolve_aliases(&self, typ: &Type) -> Type {

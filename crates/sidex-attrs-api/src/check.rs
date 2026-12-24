@@ -9,6 +9,7 @@
 //! outlive a versioning scheme.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use sidex_diagnostics::Diagnostic;
 use sidex_diagnostics::Result;
@@ -122,9 +123,17 @@ impl Checker<'_> {
 
     /// Warns about using a type whose lifecycle the definition does not share.
     fn check_use(&self, typ: &ir::Type, user: &str, span: &Option<ir::Span>) -> Result<()> {
-        let Some(used) = self.ir.type_def(typ) else {
-            return Ok(());
-        };
+        let mut used = BTreeSet::new();
+        typ.visit_instances(&mut |instance| {
+            used.insert(instance.def.def);
+        });
+        for def in used {
+            self.check_used_def(&self.ir[def], user, span)?;
+        }
+        Ok(())
+    }
+
+    fn check_used_def(&self, used: &ir::Def, user: &str, span: &Option<ir::Span>) -> Result<()> {
         if self.ir.bundle_of(used).is_internal {
             return Ok(());
         }

@@ -31,7 +31,7 @@ record TypeAttrs {
     derive?: [string],
     /// `#[rust(attr(non_exhaustive))]` — extra Rust attributes applied to
     /// the generated type. Multiple occurrences accumulate; nested lists
-    /// (e.g. `attr(serde(transparent))`) are stringified verbatim.
+    /// (e.g. `attr(serde(transparent))`) are converted to text.
     attr?: [string],
 }
 
@@ -44,8 +44,7 @@ record FieldAttrs {
     /// `#[rust(pub)]` (default) plus `pub(crate)` / `pub(super)` variants.
     #[attr(name = "pub")]
     is_pub?: PubVis,
-    /// `#[rust(private)]` — explicitly private (the default for fields, so
-    /// this is mostly used to override a record-level visibility).
+    /// `#[rust(private)]` makes the field private. Fields are public by default.
     #[attr(name = "private")]
     is_private?: bool,
     /// `#[rust(box)]` — wrap the field type in `::std::boxed::Box`.

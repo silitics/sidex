@@ -26,7 +26,14 @@ pub(crate) fn parse_attrs(ir: &mut ir::Ir, scopes: &[Scope<'_>]) {
         parse_def_attrs(def, &AttrParser::new(ir, &registry, scope))
     });
     let parsed = parsed.collect::<Vec<_>>();
+    let schemas = ir.schemas.iter().zip(scopes).map(|(schema, scope)| {
+        AttrParser::new(ir, &registry, scope).parse(&schema.attrs, AttrTarget::Schema)
+    });
+    let schemas = schemas.collect::<Vec<_>>();
 
+    for (schema, typed_attrs) in ir.schemas.iter_mut().zip(schemas) {
+        schema.typed_attrs = typed_attrs;
+    }
     for (def, parsed) in ir.defs.iter_mut().zip(parsed) {
         def.typed_attrs = parsed.def;
         match &mut def.kind {
@@ -69,11 +76,8 @@ fn parse_def_attrs(def: &ir::Def, parser: &AttrParser<'_>) -> DefAttrs {
         }
         ir::DefKind::WrapperType(_) => AttrTarget::Wrapper,
     };
-    // Schemas for a kind of definition have precedence over schemas for any definition.
-    let mut typed_attrs = parser.parse(&def.attrs, AttrTarget::Def);
-    typed_attrs.extend(parser.parse(&def.attrs, target));
     DefAttrs {
-        def: typed_attrs,
+        def: parser.parse(&def.attrs, target),
         members,
     }
 }

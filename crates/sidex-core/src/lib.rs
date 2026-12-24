@@ -3,6 +3,7 @@
 mod attrs;
 mod builtins;
 pub mod bundle;
+mod cycles;
 pub mod lints;
 mod lower;
 mod program;

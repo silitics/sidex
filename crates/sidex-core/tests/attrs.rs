@@ -148,6 +148,72 @@ fn unknown_plugins() {
     assert!(compiled.def("R").typed_attrs.is_empty());
 }
 
+/// Schemas have attributes at the start.
+#[test]
+fn schema_attributes() {
+    let (compiled, report) = compile_text(r#"#![unstable(note = "New.")] record R {}"#);
+    assert_eq!(messages(&report), [""; 0]);
+    let schema = &compiled.ir[compiled.def("R").schema];
+    assert_eq!(schema.attrs.len(), 1);
+    let unstable = json::to_string(&schema.typed_attrs["unstable"]).unwrap();
+    assert_eq!(unstable, r#"{"note":"New."}"#);
+}
+
+/// Attributes that have no effect on an item are reported.
+#[test]
+fn unsupported_targets() {
+    for (text, message) in [
+        (
+            r#"#[json(rename_all = "none")] alias A: string"#,
+            "`json` does not apply to aliases.",
+        ),
+        (
+            "variant V { #[validate({ _ > 0 })] A: u8 }",
+            "`validate` does not apply to cases.",
+        ),
+        (
+            "#![group(name = \"a\")]",
+            "`group` does not apply to schemas.",
+        ),
+    ] {
+        let (_, report) = compile_text(text);
+        assert_eq!(messages(&report), [message], "{text}");
+    }
+}
+
+/// Values must have the type of the argument, and required arguments must exist.
+#[test]
+fn invalid_values() {
+    let schema = r#"
+        #[attrs(plugin = "demo", target = record)]
+        record Demo { name: string, on?: bool, level?: u8, any?: json }
+    "#;
+    for (attrs, message) in [
+        ("#[demo]", "The argument `name` is missing."),
+        ("#[demo()]", "The argument `name` is missing."),
+        ("#[demo(name = 3)]", "Expected a string, `name = value`."),
+        ("#[demo(name)]", "Expected a string, `name = value`."),
+        (
+            r#"#[demo(name = a, on = "yes")]"#,
+            "Expected `true` or `false`, `name = value`.",
+        ),
+        (
+            "#[demo(name = a, level)]",
+            "Expected a number, `name = value`.",
+        ),
+        (
+            "#[demo = 1]",
+            "Expected arguments between parentheses, not `demo = 1`.",
+        ),
+    ] {
+        assert_error(schema, attrs, message);
+    }
+    assert_eq!(
+        parse(schema, "#[demo(name = a, any = 1)]"),
+        r#"{"any":1,"name":"a"}"#
+    );
+}
+
 /// Diagnostics point at the argument that is invalid, not at the entire definition.
 #[test]
 fn errors_have_a_location() {

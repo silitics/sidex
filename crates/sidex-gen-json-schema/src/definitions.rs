@@ -312,17 +312,15 @@ impl Translator<'_> {
         name: &str,
         typ: &ir::Type,
     ) -> Result<SchemaObject> {
+        if attrs.is_payload_merged(self.unit, case_attrs, typ) {
+            let payload = self.merged_schema(typ)?;
+            return schemas::merge_tag(&attrs.tag, name, payload);
+        }
         match attrs.tagged {
             JsonTaggedAttr::Externally => {
                 Ok(schemas::externally_tagged(name, self.type_schema(typ)?))
             }
             JsonTaggedAttr::Implicitly => self.value_schema(typ),
-            JsonTaggedAttr::Internally
-                if case_attrs.content.is_none() && self.unit.record_type(typ).is_some() =>
-            {
-                let payload = self.merged_schema(typ)?;
-                schemas::merge_tag(&attrs.tag, name, payload)
-            }
             JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently => {
                 let content = (attrs.content_name(case_attrs), self.type_schema(typ)?);
                 Ok(schemas::tagged(&attrs.tag, name, Some(content)))

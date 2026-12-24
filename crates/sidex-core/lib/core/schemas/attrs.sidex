@@ -50,7 +50,6 @@ record Attrs {
 
 /// IR positions that can carry attributes.
 variant AttrTarget {
-    /// A schema. The syntax does not support attributes for schemas yet.
     Schema,
     /// Any top-level definition, regardless of kind.
     Def,
@@ -94,7 +93,7 @@ opaque TypeRef
 /// A captured `{ … }`-form attribute value.
 ///
 /// When a plugin's attribute schema declares a field of type `Tokens`, the
-/// compiler captures the verbatim source text between the braces along
+/// compiler captures the tokens between the braces as text along
 /// with its span and stores the result on the IR node's `typed_attrs` as a
 /// JSON object `{ "text": "...", "span": { ... } }`. The plugin parses the
 /// text with its own grammar — e.g. the validation extension's predicate

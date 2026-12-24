@@ -7,23 +7,23 @@
 alias Value: json
 
 /// Uniquely identifies a source in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper SourceIdx: idx
 
 /// Uniquely identifies a bundle in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper BundleIdx: idx
 
 /// Uniquely identifies a schema in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper SchemaIdx: idx
 
 /// Uniquely identifies a definition in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper DefIdx: idx
 
 /// Uniquely identifies a type variable in a definition.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper TypeVarIdx: idx
 
 /// References a definition.
@@ -314,9 +314,8 @@ record Type {
 
 /// An abstract type kind.
 ///
-/// Built-in types like `[T]`, `[K: V]`, and `()` are represented as
-/// instantiations of `core::builtins::Sequence`, `core::builtins::Map`,
-/// and `core::builtins::unit`. There is no separate variant for them.
+/// The types `[T]` and `[K: V]` are represented as instantiations of
+/// `core::builtins::Sequence` and `core::builtins::Map`.
 #[json(tagged = internally)]
 variant TypeKind {
     /// A type to be determined via substitution of the respective type variable.
@@ -347,9 +346,9 @@ record InstanceType {
 record Span {
     /// The source.
     src: SourceIdx,
-    /// The start character.
+    /// The position of the first character.
     start: idx,
-    /// The included end character.
+    /// The position after the last character.
     end: idx,
 }
 
@@ -408,7 +407,7 @@ variant AttrValue {
     String: string,
     /// A `::`-separated path.
     Path: string,
-    /// A `{ … }`-form value carrying source verbatim.
+    /// A `{ … }`-form value carrying tokens as text.
     ///
     /// Plugins that opt into this form (via a typed-attrs schema field of
     /// type `core::attrs::Tokens`) capture the source text and parse it
@@ -419,12 +418,12 @@ variant AttrValue {
 
 /// A `{ … }`-form attribute value.
 ///
-/// Carries the verbatim source text between the `{` and `}` (both excluded)
-/// along with the span covering that text. Plugin codegens parse the text
+/// Carries the text of the tokens between the `{` and `}` (both excluded)
+/// along with the span covering those tokens. Plugin codegens parse the text
 /// with their own grammar.
 #[rust(attr(non_exhaustive))]
 record TokensValue {
-    /// Verbatim source between the surrounding `{` and `}`, both excluded.
+    /// The tokens between the surrounding `{` and `}`, both excluded.
     text: string,
     /// Span of `text` within the originating source.
     span?: Span,

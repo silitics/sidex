@@ -111,10 +111,22 @@ fn checker_param(var: &ir::TypeVar) -> String {
 fn def_check(ctx: &SchemaCtx, def: &ir::Def) -> Result<Code> {
     match &def.kind {
         ir::DefKind::TypeAlias(alias) => Ok(type_check(ctx, def, &alias.aliased)),
-        ir::DefKind::WrapperType(wrapper) => Ok(type_check(ctx, def, &wrapper.wrapped)),
+        ir::DefKind::WrapperType(wrapper) => Ok(wrapper_check(ctx, def, &wrapper.wrapped)),
         ir::DefKind::OpaqueType(_) => opaque_check(def),
         ir::DefKind::RecordType(record) => record_check(ctx, def, record),
         ir::DefKind::VariantType(variant) => variant_check(ctx, def, variant, Fallback::Include),
+    }
+}
+
+fn wrapper_check(ctx: &SchemaCtx, def: &ir::Def, wrapped: &ir::Type) -> Code {
+    let check = type_check(ctx, def, wrapped);
+    let unit = ctx.bundle_ctx.unit;
+    let is_type_var = matches!(unit.resolve_aliases(wrapped).kind, ir::TypeKind::TypeVar(_));
+    if is_type_var || unit.wrapped_record(wrapped).is_some() {
+        // Checks for payloads treat records differently.
+        quote!("__sidex_types.wrapper(@check)")
+    } else {
+        check
     }
 }
 

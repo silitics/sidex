@@ -24,11 +24,11 @@ mod version;
 
 pub use crate::check::check;
 pub use crate::generated::attrs as raw;
+pub use crate::generated::attrs::DefDeprecated as Deprecated;
+pub use crate::generated::attrs::DefSince as Since;
+pub use crate::generated::attrs::DefUnstable as Unstable;
 pub use crate::groups::assign_groups;
 pub use crate::groups::render_group_prelude;
-pub use crate::stability::Deprecated;
-pub use crate::stability::Since;
 pub use crate::stability::Stability;
-pub use crate::stability::Unstable;
 pub use crate::stability::render_doc_prelude;
 pub use crate::stability::stability_of;

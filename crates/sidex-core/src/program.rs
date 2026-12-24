@@ -14,6 +14,7 @@ use crate::builtins::STD_BUNDLE_NAME;
 use crate::bundle;
 use crate::bundle::LoadError;
 use crate::bundle::Manifest;
+use crate::cycles;
 use crate::lower;
 
 /// A set of parsed bundles, which includes all their dependencies.
@@ -54,6 +55,7 @@ pub struct Schema {
     pub source: ir::SourceIdx,
     pub(crate) bundle: ir::BundleIdx,
     pub(crate) docs: ast::Docs,
+    pub(crate) attrs: Vec<ast::Attr>,
     pub(crate) imports: Vec<ast::Import>,
     /// The definitions in the order of the source.
     pub(crate) defs: Vec<ir::DefIdx>,
@@ -145,6 +147,7 @@ impl Program {
     /// Panics if there is no active diagnostic context and the program has an error.
     pub fn compile(&self, root: ir::BundleIdx) -> ir::Ir {
         let (mut ir, scopes) = lower::lower(self, root);
+        cycles::break_cycles(&mut ir, &lower::placeholder(self));
         attrs::parse_attrs(&mut ir, &scopes);
         sidex_attrs_json::check(&ir);
         sidex_attrs_api::assign_groups(&mut ir);
@@ -182,9 +185,9 @@ impl Program {
 
     /// Finds the definition called `name` in `schema`.
     ///
-    /// This is the last one if there are multiple.
+    /// This is the first one if there are multiple, which is an error.
     pub(crate) fn find_def(&self, schema: ir::SchemaIdx, name: &str) -> Option<ir::DefRef> {
-        let mut defs = self[schema].defs.iter().copied().rev();
+        let mut defs = self[schema].defs.iter().copied();
         let def = defs.find(|&def| self.def(def).ast.name.as_str() == name)?;
         Some(self.def_ref(def))
     }
@@ -273,7 +276,9 @@ impl Program {
                 .with_origin(path.map(|path| path.to_string_lossy().into_owned())),
         );
 
-        let ast::Schema { docs, items, .. } = sidex_syntax::parse(source_idx, &source.text).schema;
+        let ast::Schema {
+            docs, attrs, items, ..
+        } = sidex_syntax::parse(source_idx, &source.text).schema;
         let schema = ir::SchemaIdx::from(self.schemas.len());
         let mut imports = Vec::new();
         let mut defs = Vec::new();
@@ -291,6 +296,7 @@ impl Program {
             source: source_idx,
             bundle,
             docs,
+            attrs,
             imports,
             defs,
         });

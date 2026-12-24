@@ -1,6 +1,6 @@
 ---
 source: crates/sidex-fmt/tests/format.rs
-expression: "format_with(\"\nimport b::B\nimport ::core::attrs::Deprecated\nimport ::other::{Foo, a::*}\nimport other::Bar\nimport a::A\nimport ::core::builtins::{uuid, date}\n\",\n&with_external_bundles(&[\"core\", \"other\"]),)"
+expression: "format(\"\nimport b::B\nimport ::core::attrs::Deprecated\nimport ::other::{Foo, a::*}\nimport other::Bar\nimport a::A\nimport ::core::builtins::{uuid, date}\n\")"
 ---
 import ::core::attrs::Deprecated
 import ::core::builtins::date
@@ -8,7 +8,7 @@ import ::core::builtins::uuid
 
 import ::other::Foo
 import ::other::a::*
-import other::Bar
 
 import a::A
 import b::B
+import other::Bar

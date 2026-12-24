@@ -60,9 +60,11 @@
 //! A report can then be rendered to the standard error output using its
 //! [`eprint`][Report::eprint] method.
 
+use std::env;
 use std::error::Error;
 use std::fmt;
 use std::io;
+use std::io::IsTerminal;
 use std::panic::Location;
 use std::sync::Mutex;
 
@@ -107,10 +109,9 @@ impl DiagnosticCtx {
     }
 
     /// Adds a diagnostic to the context.
-    fn emit(&self, diagnostic: Diagnostic) -> DiagnosticIdx {
+    fn emit(&self, diagnostic: Diagnostic) {
         let mut diagnostics = self.diagnostics.lock().expect(LOCK_INVARIANT);
         diagnostics.push(diagnostic);
-        DiagnosticIdx(diagnostics.len() - 1)
     }
 }
 
@@ -139,54 +140,21 @@ impl Report {
 
     /// Prints the report on the standard error output.
     ///
+    /// The report has colors if the output is a terminal, unless the environment
+    /// variable `NO_COLOR` is set.
+    ///
     /// # Errors
     ///
     /// Returns an error if writing to the standard error output fails.
     pub fn eprint(&self, sources: &[ir::Source]) -> io::Result<()> {
-        self.write_to(sources, io::stderr())
-    }
-
-    /// Prints the report on the standard output.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if writing to the standard output fails.
-    pub fn print(&self, sources: &[ir::Source]) -> io::Result<()> {
-        self.write_to(sources, io::stdout())
-    }
-
-    /// Writes the complete report to the given *writer*.
-    fn write_to<W: io::Write>(&self, sources: &[ir::Source], mut writer: W) -> io::Result<()> {
+        let mut stderr = io::stderr().lock();
+        let no_color = env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
+        let has_color = stderr.is_terminal() && !no_color;
         let mut cache = render::Cache::new(sources);
         for diagnostic in self.diagnostics() {
-            render::render(&mut cache, diagnostic, &mut writer)?;
+            render::render(&mut cache, diagnostic, has_color, &mut stderr)?;
         }
         Ok(())
-    }
-}
-
-/// A *diagnostic index* uniquely identifying a diagnostic in a diagnostic context.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct DiagnosticIdx(usize);
-
-impl From<Diagnostic> for DiagnosticIdx {
-    fn from(diagnostic: Diagnostic) -> Self {
-        diagnostic.emit()
-    }
-}
-
-impl Error for DiagnosticIdx {}
-
-impl fmt::Display for DiagnosticIdx {
-    /// Formats the diagnostic if its context is active, or else the raw index.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if !CTX.is_set() {
-            return fmt::Debug::fmt(self, f);
-        }
-        CTX.with(|ctx| {
-            let diagnostics = ctx.diagnostics.lock().expect(LOCK_INVARIANT);
-            fmt::Display::fmt(&diagnostics[self.0], f)
-        })
     }
 }
 
@@ -337,13 +305,12 @@ impl Diagnostic {
     ///
     /// This function panics when called outside of a diagnostic context.
     #[track_caller]
-    #[allow(clippy::must_use_candidate)]
-    pub fn emit(self) -> DiagnosticIdx {
+    pub fn emit(self) {
         assert!(
             CTX.is_set(),
             "Cannot emit diagnostic outside of diagnostic context!"
         );
-        CTX.with(|ctx| ctx.emit(self))
+        CTX.with(|ctx| ctx.emit(self));
     }
 }
 

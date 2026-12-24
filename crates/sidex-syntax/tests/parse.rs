@@ -217,6 +217,52 @@ fn trivia() {
     assert_eq!(trivia, ["0: // a", "4: ", "14: /* b **/", "28: // c"]);
 }
 
+/// Documentation keeps the indentation that its lines do not have in common.
+#[test]
+fn docs_indentation() {
+    let parsed = parse("/// - a\n///   - b\n///\n///     code \nopaque A");
+    assert_eq!(
+        defs(&parsed)[0].docs.to_string(),
+        "- a\n  - b\n\n    code\n"
+    );
+}
+
+/// Four or more slashes are a comment. A byte order mark has no meaning.
+#[test]
+fn separators_and_byte_order_mark() {
+    let parsed = parse("\u{feff}//////////\nopaque A\n////");
+    assert_eq!(parsed.trivia.len(), 2);
+    assert!(defs(&parsed)[0].docs.lines.is_empty());
+}
+
+/// Attributes of the schema precede all items.
+#[test]
+fn schema_attributes() {
+    let parsed = parse("//! Docs\n#![a]\n#![b(c)]\n#[d] opaque A");
+    assert_eq!(parsed.schema.attrs.len(), 2);
+    assert_eq!(defs(&parsed)[0].attrs.len(), 1);
+}
+
+/// Nesting is limited instead of overflowing the stack.
+#[test]
+fn nesting_limit() {
+    for (start, open) in [
+        ("alias A: ", "["),
+        ("alias A: ", "a<"),
+        ("#[", "a("),
+        ("#[", "a = "),
+        ("import ", "a::{"),
+    ] {
+        let errors = errors(&format!("{start}{}", open.repeat(100_000)));
+        assert!(
+            errors[0].contains("This is nested too deeply."),
+            "{open} {errors:?}"
+        );
+    }
+    let nested = format!("alias A: {}string{}", "[".repeat(100), "]".repeat(100));
+    assert_eq!(errors(&nested), [""; 0]);
+}
+
 /// Each syntax error is reported once, at the token where it is noticed.
 #[test]
 fn syntax_errors() {
@@ -250,18 +296,14 @@ fn syntax_errors() {
         ),
         ("opaque A @", "9..10: Unexpected character '@'."),
         ("opaque A /* b", "9..13: Unclosed block comment."),
-        ("#[\"a] opaque A", "2..14: Unclosed string literal."),
+        ("#[\"a\n] opaque A", "2..4: Unclosed string literal."),
         (
             r#"#["\n"] opaque A"#,
             r"3..5: Unknown escape sequence `\n`.",
         ),
     ];
     for (text, error) in cases {
-        assert_eq!(
-            errors(text).first().map(String::as_str),
-            Some(error),
-            "{text}"
-        );
+        assert_eq!(errors(text), [error], "{text}");
     }
 }
 

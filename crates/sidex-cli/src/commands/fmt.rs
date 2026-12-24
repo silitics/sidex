@@ -11,7 +11,6 @@ use eyre::Context;
 use eyre::OptionExt;
 use eyre::Result;
 use sidex_core::bundle;
-use sidex_core::bundle::Manifest;
 use sidex_core::ir;
 use sidex_fmt::FormatOptions;
 
@@ -27,13 +26,8 @@ pub(crate) struct FmtArgs {
 }
 
 pub(crate) fn run(args: &FmtArgs) -> Result<ExitCode> {
-    let bundle_path = bundle::locate_bundle(&env::current_dir()?)?;
-    let mut options = FormatOptions::default();
-    if let Some(bundle_path) = &bundle_path {
-        let manifest = Manifest::load(bundle_path)?;
-        options.external_bundles = manifest.dependencies.into_keys().collect();
-    }
     let files = if args.paths.is_empty() {
+        let bundle_path = bundle::locate_bundle(&env::current_dir()?)?;
         let bundle_path = bundle_path.ok_or_eyre("no `.sidex` files passed and no bundle found")?;
         bundle::schema_paths(&bundle_path)?
     } else {
@@ -46,7 +40,7 @@ pub(crate) fn run(args: &FmtArgs) -> Result<ExitCode> {
     for file in &files {
         let text = fs::read_to_string(file)
             .wrap_err_with(|| format!("cannot read `{}`", file.display()))?;
-        match sidex_fmt::format(&text, &options) {
+        match sidex_fmt::format(&text, &FormatOptions::default()) {
             Ok(formatted) if formatted == text => {}
             Ok(_) if args.check => {
                 changed += 1;

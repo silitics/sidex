@@ -30,9 +30,7 @@ impl<'a> ImportLine<'a> {
             }
             let bundle = path.segments.first().map(|segment| segment.as_str());
             Some(Self {
-                external_bundle: bundle.filter(|&bundle| {
-                    path.is_absolute || options.external_bundles.contains(bundle)
-                }),
+                external_bundle: bundle.filter(|_| path.is_absolute),
                 path: rendered,
                 end: import.span.end,
                 trivia: &[],

@@ -48,6 +48,86 @@ fn unresolved_types() {
     );
 }
 
+/// Names must be unique where they are defined.
+#[test]
+fn duplicate_names() {
+    assert_error(
+        "record A {} alias A: string",
+        "Definition `A` is defined more than once.",
+    );
+    assert_error(
+        "record A { x: string, y: u8, x: u8 }",
+        "Field `x` is defined more than once.",
+    );
+    assert_error(
+        "variant A { B, B: string }",
+        "Case `B` is defined more than once.",
+    );
+    assert_error(
+        "record A<T, T> { x: T }",
+        "Type variable `T` is defined more than once.",
+    );
+}
+
+/// Types need one argument for each type variable of their definition.
+#[test]
+fn wrong_number_of_type_arguments() {
+    assert_error(
+        "alias A: Map<string>",
+        "`Map` takes 2 type arguments, but there are 1.",
+    );
+    assert_error(
+        "alias A: string<u8>",
+        "`string` takes 0 type arguments, but there are 1.",
+    );
+    assert_error(
+        "record A { x: Sequence }",
+        "`Sequence` takes 1 type argument, but there are 0.",
+    );
+    assert_error(
+        "record A<T> { x: T<u8> }",
+        "`T` takes 0 type arguments, but there are 1.",
+    );
+}
+
+/// Aliases and wrappers that never end are errors, but other recursive types are not.
+#[test]
+fn cyclic_definitions() {
+    for text in [
+        "alias A: A",
+        "alias A: [A]",
+        "alias A: [string: A] record R { a: A }",
+        "alias Id<T>: T alias A: Id<A>",
+        "alias A<T>: A<[T]>",
+        "record R<T> { x: T } alias A: R<A>",
+    ] {
+        assert_error(text, "Alias `A` contains itself.");
+    }
+    for text in [
+        "wrapper W: W record R { w: W }",
+        "wrapper Id<T>: T wrapper W: Id<W>",
+        "alias Id<T>: T wrapper W: Id<W> variant V { Case: W }",
+        "wrapper W<T>: W<[T]>",
+    ] {
+        assert_error(text, "Wrapper `W` contains itself.");
+    }
+    let (_, report) = sidex_testing::compile_text("alias A: B alias B: A alias C: A");
+    assert_eq!(
+        sidex_testing::messages(&report),
+        ["Alias `A` contains itself.", "Alias `B` contains itself."]
+    );
+
+    let text = "wrapper List<T>: [T]
+        wrapper Tree: List<Tree>
+        wrapper Phantom<T>: string
+        wrapper Ghost: Phantom<Ghost>
+        alias Id<T>: T
+        alias Twice: Id<Id<Node>>
+        record Node { next?: Twice, tree: Tree, ghost: Ghost }";
+    let (_, report) = sidex_testing::compile_text(text);
+    assert_eq!(sidex_testing::messages(&report), [""; 0]);
+}
+
 /// The manifest must declare the groups that definitions belong to.
 #[test]
 fn undeclared_groups() {

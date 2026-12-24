@@ -204,6 +204,18 @@ impl JsonVariantTypeAttrs {
         )
     }
 
+    /// Whether the object of the case with the given attributes and the payload
+    /// `typ` contains the fields of the payload next to the tag.
+    ///
+    /// This is the case for the records of an internally tagged variant unless the
+    /// case has an explicit content name. Wrappers hide what they wrap, so the
+    /// payload is in the content field if it is a wrapper of a record.
+    pub fn is_payload_merged(&self, ir: &ir::Ir, attrs: &JsonVariantAttrs, typ: &ir::Type) -> bool {
+        self.tagged == JsonTaggedAttr::Internally
+            && attrs.content.is_none()
+            && ir.record_type(typ).is_some()
+    }
+
     /// The JSON name of the field holding the payload of a case.
     pub fn content_name<'a>(&'a self, attrs: &'a JsonVariantAttrs) -> &'a str {
         attrs.content.as_deref().unwrap_or(&self.content)

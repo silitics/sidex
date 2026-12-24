@@ -14,13 +14,21 @@ use crate::tokens::Punctuation;
 use crate::tokens::Token;
 use crate::tokens::TokenKind;
 
+/// The maximal depth of nested types, attributes, and imports.
+///
+/// The limit protects the parser and everything that walks over syntax trees from
+/// overflowing the stack.
+const MAX_DEPTH: usize = 128;
+
 /// Parses the tokens of the source `src`, which ends at position `end`.
 pub(crate) fn parse(src: ir::SourceIdx, tokens: Vec<Token>, end: usize) -> ast::Schema {
     let mut parser = Parser {
         src,
+        group_ends: group_ends(&tokens),
         tokens,
         end,
         pos: 0,
+        depth: 0,
         last_error: None,
         is_recovering: false,
     };
@@ -30,10 +38,14 @@ pub(crate) fn parse(src: ir::SourceIdx, tokens: Vec<Token>, end: usize) -> ast::
 struct Parser {
     src: ir::SourceIdx,
     tokens: Vec<Token>,
+    /// For each token that opens a group with balanced delimiters, the index after it.
+    group_ends: Vec<Option<usize>>,
     /// The position of the end of the source.
     end: usize,
     /// The index of the next token.
     pos: usize,
+    /// The number of [nested](Self::nested) constructs around the next token.
+    depth: usize,
     /// The index of the token of the last error.
     ///
     /// Further errors at the same token are consequences of the first one.
@@ -79,6 +91,7 @@ impl ItemKeyword {
 impl Parser {
     fn schema(&mut self) -> ast::Schema {
         let docs = self.docs(DocKind::Inner);
+        let attrs = self.schema_attrs();
         let mut items = Vec::new();
         while self.peek().is_some() {
             let start = self.pos;
@@ -87,7 +100,7 @@ impl Parser {
                 self.pos += 1;
             }
         }
-        ast::Schema { docs, items }
+        ast::Schema { docs, attrs, items }
     }
 
     fn item(&mut self) -> Option<ast::Item> {
@@ -191,6 +204,11 @@ impl Parser {
         if self.eat(Punctuation::Asterisk) {
             return Some(ast::ImportTree::Wildcard);
         }
+        self.nested(Self::import_path)
+    }
+
+    /// Parses an import tree that starts with a path.
+    fn import_path(&mut self) -> Option<ast::ImportTree> {
         let is_absolute = self.eat_path_separator();
         let mut path = ast::Path {
             is_absolute,
@@ -231,63 +249,93 @@ impl Parser {
 impl Parser {
     /// Parses a type, which is [`ast::TypeExpr::Missing`] if there is none.
     fn type_expr(&mut self) -> ast::TypeExpr {
-        if self.at(&TokenKind::Open(Delimiter::Bracket)) {
-            self.pos += 1;
-            let first = Box::new(self.type_expr());
-            let typ = if self.eat(Punctuation::Colon) {
-                let value = Box::new(self.type_expr());
-                ast::TypeExpr::Map { key: first, value }
-            } else {
-                ast::TypeExpr::Sequence(first)
-            };
-            self.expect(&TokenKind::Close(Delimiter::Bracket));
-            return typ;
-        }
-        let Some(path) = self.path() else {
-            return ast::TypeExpr::Missing;
+        let typ = self.nested(|parser| {
+            if parser.at(&TokenKind::Open(Delimiter::Bracket)) {
+                return Some(parser.collection_type());
+            }
+            let path = parser.path()?;
+            let args = parser.angle_list(|parser| Some(parser.type_expr()));
+            Some(ast::TypeExpr::Instance { path, args })
+        });
+        typ.unwrap_or(ast::TypeExpr::Missing)
+    }
+
+    /// Parses a type `[T]` or `[K: V]`.
+    fn collection_type(&mut self) -> ast::TypeExpr {
+        self.pos += 1;
+        let first = Box::new(self.type_expr());
+        let typ = if self.eat(Punctuation::Colon) {
+            let value = Box::new(self.type_expr());
+            ast::TypeExpr::Map { key: first, value }
+        } else {
+            ast::TypeExpr::Sequence(first)
         };
-        let args = self.angle_list(|parser| Some(parser.type_expr()));
-        ast::TypeExpr::Instance { path, args }
+        self.expect(&TokenKind::Close(Delimiter::Bracket));
+        typ
     }
 
     /// Parses attributes `#[…]`.
     fn attrs(&mut self) -> Vec<ast::Attr> {
         let mut attrs = Vec::new();
-        while self.at(&TokenKind::Punctuation(Punctuation::Hash)) {
-            self.pos += 1;
-            self.expect(&TokenKind::Open(Delimiter::Bracket));
-            attrs.extend(self.attr());
-            self.expect(&TokenKind::Close(Delimiter::Bracket));
+        while self.eat(Punctuation::Hash) {
+            attrs.extend(self.bracketed_attr());
         }
         attrs
+    }
+
+    /// Parses attributes `#![…]`.
+    fn schema_attrs(&mut self) -> Vec<ast::Attr> {
+        const MARKER: [TokenKind; 2] = [
+            TokenKind::Punctuation(Punctuation::Hash),
+            TokenKind::Punctuation(Punctuation::ExclamationMark),
+        ];
+        let mut attrs = Vec::new();
+        while let Some(tokens) = self.tokens.get(self.pos..self.pos + 2)
+            && tokens.iter().map(|token| &token.kind).eq(&MARKER)
+        {
+            self.pos += 2;
+            attrs.extend(self.bracketed_attr());
+        }
+        attrs
+    }
+
+    /// Parses the part `[…]` of an attribute.
+    fn bracketed_attr(&mut self) -> Option<ast::Attr> {
+        self.expect(&TokenKind::Open(Delimiter::Bracket));
+        let attr = self.attr();
+        self.expect(&TokenKind::Close(Delimiter::Bracket));
+        attr
     }
 
     /// Parses the content of an attribute, an argument, or a value.
     fn attr(&mut self) -> Option<ast::Attr> {
         let start = self.pos;
-        let kind = if self.at_path() {
-            let path = self.path()?;
-            if self.eat(Punctuation::Equals) {
-                let value = Box::new(self.attr()?);
-                ast::AttrKind::Assign { path, value }
-            } else if self.at(&TokenKind::Open(Delimiter::Parenthesis)) {
-                let args = self.list(Delimiter::Parenthesis, Self::attr);
-                ast::AttrKind::List { path, args }
-            } else {
-                ast::AttrKind::Path(path)
-            }
-        } else {
-            ast::AttrKind::Tokens(self.token_tree()?)
-        };
+        let kind = self.nested(Self::attr_kind)?;
         let span = self.span_since(start);
         Some(ast::Attr { kind, span })
+    }
+
+    fn attr_kind(&mut self) -> Option<ast::AttrKind> {
+        if !self.at_path() {
+            return self.token_tree().map(ast::AttrKind::Tokens);
+        }
+        let path = self.path()?;
+        Some(if self.eat(Punctuation::Equals) {
+            let value = Box::new(self.attr()?);
+            ast::AttrKind::Assign { path, value }
+        } else if self.at(&TokenKind::Open(Delimiter::Parenthesis)) {
+            let args = self.list(Delimiter::Parenthesis, Self::attr);
+            ast::AttrKind::List { path, args }
+        } else {
+            ast::AttrKind::Path(path)
+        })
     }
 
     /// Parses a token or a group with balanced delimiters.
     fn token_tree(&mut self) -> Option<ast::TokenStream> {
         let end = match self.peek() {
             Some(TokenKind::Open(_)) => {
-                let end = self.group_end(self.pos);
+                let end = self.group_ends[self.pos];
                 if end.is_none() {
                     self.error("Unclosed delimiter.");
                 }
@@ -307,24 +355,6 @@ impl Parser {
             self.pos += 1;
         }
         Some(ast::TokenStream(tokens))
-    }
-
-    /// The index after the group with balanced delimiters that starts at `start`.
-    ///
-    /// Returns `None` if there is no group or its delimiters are not balanced.
-    fn group_end(&self, start: usize) -> Option<usize> {
-        let mut unclosed = Vec::new();
-        for (idx, token) in self.tokens.iter().enumerate().skip(start) {
-            match token.kind {
-                TokenKind::Open(delimiter) => unclosed.push(delimiter),
-                TokenKind::Close(delimiter) if unclosed.pop() != Some(delimiter) => return None,
-                _ => {}
-            }
-            if unclosed.is_empty() {
-                return (idx != start).then_some(idx + 1);
-            }
-        }
-        None
     }
 
     fn path(&mut self) -> Option<ast::Path> {
@@ -393,12 +423,24 @@ impl Parser {
                 self.error(&format!("Expected `,` or `{end}`."));
             }
             while !self.at(end) && !self.at(&comma) && self.peek().is_some() {
-                self.pos = self.group_end(self.pos).unwrap_or(self.pos + 1);
+                self.pos = self.group_ends[self.pos].unwrap_or(self.pos + 1);
             }
             self.eat(Punctuation::Comma);
         }
         self.expect(end);
         elements
+    }
+
+    /// Parses something that can contain itself up to the maximal depth.
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        if self.depth == MAX_DEPTH {
+            self.error("This is nested too deeply.");
+            return None;
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
     fn peek(&self) -> Option<&TokenKind> {
@@ -471,4 +513,26 @@ impl Parser {
             .with_labeled_span(Some(span), message)
             .emit();
     }
+}
+
+/// Finds the ends of all groups with balanced delimiters.
+///
+/// The result contains for every token the index after the group that it opens.
+fn group_ends(tokens: &[Token]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tokens.len()];
+    let mut unclosed = Vec::new();
+    for (idx, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::Open(delimiter) => unclosed.push((idx, delimiter)),
+            TokenKind::Close(delimiter) => {
+                match unclosed.pop() {
+                    Some((start, opened)) if opened == delimiter => ends[start] = Some(idx + 1),
+                    // None of the groups around the wrong delimiter are balanced.
+                    _ => unclosed.clear(),
+                }
+            }
+            _ => {}
+        }
+    }
+    ends
 }

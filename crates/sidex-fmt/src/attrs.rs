@@ -1,21 +1,17 @@
 //! Formatting of attributes.
 
-use std::fmt::Write;
-
 use sidex_syntax::ast;
-use sidex_syntax::tokens::Delimiter;
-use sidex_syntax::tokens::Punctuation;
 use sidex_syntax::tokens::Token;
-use sidex_syntax::tokens::TokenKind;
 
 use crate::FormatOptions;
 use crate::printer::Printer;
 
 impl Printer<'_> {
-    pub(crate) fn attrs(&mut self, attrs: &[ast::Attr]) {
+    /// Prints attributes after the `marker`, which is `#` or `#!`.
+    pub(crate) fn attrs(&mut self, marker: &str, attrs: &[ast::Attr]) {
         for attr in attrs {
             self.comments_before(attr.span.end);
-            let mut text = "#[".to_owned();
+            let mut text = format!("{marker}[");
             break_attr(&mut text, attr, self.indent(), self.options);
             text.push(']');
             self.line(text);
@@ -72,32 +68,17 @@ fn flat_list(attrs: &[ast::Attr]) -> String {
     attrs.iter().map(flat_attr).collect::<Vec<_>>().join(", ")
 }
 
+/// Formats tokens with their spacing in the source because only plugins know their
+/// syntax.
 fn flat_tokens(tokens: &[Token]) -> String {
     let mut text = String::new();
-    for (idx, token) in tokens.iter().enumerate() {
-        if idx > 0 && is_spaced(&tokens[idx - 1], &token.kind) {
+    let mut end = None;
+    for token in tokens {
+        if end.is_some_and(|end| end != token.span.start) {
             text.push(' ');
         }
-        write!(text, "{}", token.kind).expect("writing to a string should not fail");
+        text.push_str(&token.kind.to_string());
+        end = Some(token.span.end);
     }
     text
-}
-
-/// Whether there is a space between two tokens.
-fn is_spaced(first: &Token, second: &TokenKind) -> bool {
-    use Delimiter::Brace;
-    use Punctuation::Comma;
-    use Punctuation::Dot;
-    use Punctuation::QuestionMark;
-    use Punctuation::Semicolon;
-
-    match (&first.kind, second) {
-        _ if first.is_joined => false,
-        (TokenKind::Punctuation(Dot), _) => false,
-        (_, TokenKind::Punctuation(Dot | Comma | Semicolon | QuestionMark)) => false,
-        (TokenKind::Open(delimiter), _) | (_, TokenKind::Close(delimiter)) => *delimiter == Brace,
-        // Calls and indexing like `matches(_, "a")` and `names[0]`.
-        (TokenKind::Identifier(_), TokenKind::Open(delimiter)) => *delimiter == Brace,
-        _ => true,
-    }
 }

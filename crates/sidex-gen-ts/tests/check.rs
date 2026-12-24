@@ -158,7 +158,7 @@ fn documents() -> Vec<Document> {
             true,
             vec![
                 r#"{"kind":"no_value","extra":1}"#,
-                r#"{"kind":"record","x":1,"y":2}"#,
+                r#"{"kind":"record","value":{"x":1,"y":2}}"#,
                 r#"{"kind":"parameter","title":"a","done":false}"#,
                 r#"{"kind":"renamed","payload":{"x":1,"y":2}}"#,
             ],
@@ -168,7 +168,8 @@ fn documents() -> Vec<Document> {
             false,
             vec![
                 r#"{"kind":"Record","x":1,"y":2}"#,
-                r#"{"kind":"record","x":true}"#,
+                r#"{"kind":"record","x":1,"y":2}"#,
+                r#"{"kind":"record","value":{"x":true}}"#,
                 r#"{"kind":"parameter"}"#,
                 r#"{"kind":1}"#,
             ],

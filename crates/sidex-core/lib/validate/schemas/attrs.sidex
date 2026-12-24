@@ -22,7 +22,7 @@ import ::core::attrs::*
 #[attrs(plugin = "validate", target = field, repeated)]
 #[json(rename_all = "snake_case")]
 record FieldRule {
-    /// The rule expression captured verbatim. Plugins parse this body with
+    /// The tokens of the rule expression. Plugins parse this body with
     /// the validation expression grammar.
     expr: Tokens,
     /// Optional human-readable message. When unset, the runtime picks a
