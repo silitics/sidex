@@ -70,9 +70,7 @@ impl AttrNames {
         } else {
             format!("field_{name}")
         };
-        // An attribute hides names in the annotations of the class.
-        while name == "model_config"
-            || is_used_by_generated_code(&name)
+        while is_used_by_generated_classes(&name)
             || self.taken.contains(&name)
             || avoided.contains(name.as_str())
         {
@@ -81,6 +79,15 @@ impl AttrNames {
         self.taken.insert(name.clone());
         name
     }
+}
+
+/// Whether an attribute called `name` would hide something that the class with the
+/// attribute uses, for instance, in annotations.
+fn is_used_by_generated_classes(name: &str) -> bool {
+    matches!(
+        name,
+        "bool" | "dict" | "float" | "list" | "model_config" | "pydantic" | "str"
+    )
 }
 
 /// Whether generated modules use `name` for something else than a definition.
@@ -203,7 +210,8 @@ mod tests {
             ("class", "class_"),
             ("list", "list_"),
             ("model_config", "model_config_"),
-            ("@type", "type_"),
+            ("@type", "type"),
+            ("object", "object"),
             ("_id", "id"),
             ("1st", "field_1_st"),
             ("", "field_"),

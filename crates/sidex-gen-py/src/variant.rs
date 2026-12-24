@@ -5,9 +5,12 @@
 //! generated for it. All models have a method `payload` returning the payload in
 //! its original type.
 
+use std::collections::BTreeSet;
+
 use sidex_attrs_json::JsonTaggedAttr;
 use sidex_attrs_json::JsonVariantAttrs;
 use sidex_attrs_json::JsonVariantTypeAttrs;
+use sidex_attrs_json::json_keys;
 use sidex_attrs_json::record_type_attrs;
 use sidex_attrs_json::variant_attrs;
 use sidex_attrs_json::variant_type_attrs;
@@ -23,7 +26,6 @@ use crate::record::attr_names as record_attr_names;
 use crate::record::payload_field;
 use crate::record::plain_field;
 use crate::record::record_field;
-use crate::syntax::AttrNames;
 use crate::syntax::def_name;
 use crate::syntax::doc_comment;
 use crate::syntax::generic_base;
@@ -48,10 +50,11 @@ pub(crate) fn generate(
         ctx,
         def,
         attrs: &attrs,
+        tag_attr: tag_attr(ctx, &attrs, &cases)?,
         cases: &cases,
     };
     let discriminator = match attrs.tagged {
-        JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently => Some(models.tag_name()),
+        JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently => Some(&*models.tag_attr),
         JsonTaggedAttr::Externally | JsonTaggedAttr::Implicitly => None,
     };
 
@@ -82,7 +85,7 @@ pub(crate) fn generate(
         }
     }
 
-    let known = union.render(attrs.tagged, discriminator.as_deref());
+    let known = union.render(attrs.tagged, discriminator);
     let typ = match fallback {
         Some(fallback) if known.is_empty() => fallback,
         // The fallback case only holds values that no other case holds.
@@ -233,25 +236,55 @@ fn first_match(union: &str) -> String {
     format!("_typing.Annotated[{union}, pydantic.Field(union_mode=\"left_to_right\")]")
 }
 
+/// The name of the attribute with the name of the case, which all models share.
+///
+/// Models also accept attribute names as keys of JSON objects. So the attribute must not
+/// have the name of a key that belongs to a payload.
+fn tag_attr(ctx: &SchemaCtx, attrs: &JsonVariantTypeAttrs, cases: &[Case]) -> Result<String> {
+    let mut payload_keys = BTreeSet::new();
+    for case in cases {
+        if let Some((def, record)) = merged_record(ctx, attrs, case) {
+            payload_keys.extend(json_keys(ctx.unit, def, record)?.into_iter().flatten());
+        } else if case.def.typ.is_some() {
+            payload_keys.insert(attrs.content_name(&case.attrs).to_owned());
+        }
+    }
+    let payload_keys = payload_keys.iter().map(String::as_str).collect();
+    let mut names = ctx.attr_names(&["payload"]);
+    Ok(names.allocate_avoiding(&attrs.tag, &payload_keys))
+}
+
+/// The record with the payload of `case` if its fields are next to the tag.
+fn merged_record<'g>(
+    ctx: &SchemaCtx<'g>,
+    attrs: &JsonVariantTypeAttrs,
+    case: &Case,
+) -> Option<(&'g ir::Def, &'g ir::RecordTypeDef)> {
+    let typ = case.def.typ.as_ref()?;
+    if !attrs.is_payload_merged(ctx.unit, &case.attrs, typ) {
+        return None;
+    }
+    let ir::TypeKind::Instance(instance) = ctx.unit.resolve_aliases(typ).kind else {
+        return None;
+    };
+    let def = &ctx.unit[instance.def];
+    match &def.kind {
+        ir::DefKind::RecordType(record) => Some((def, record)),
+        _ => None,
+    }
+}
+
 /// Generates the models of the cases of a variant.
 struct Models<'g> {
     ctx: &'g SchemaCtx<'g>,
     def: &'g ir::Def,
     attrs: &'g JsonVariantTypeAttrs,
+    /// Name of the attribute with the name of the case.
+    tag_attr: String,
     cases: &'g [Case<'g>],
 }
 
 impl Models<'_> {
-    /// Creates an allocator for the attributes next to the method `payload`.
-    fn attr_names(&self) -> AttrNames {
-        self.ctx.attr_names(&["payload"])
-    }
-
-    /// The name of the attribute with the name of the case.
-    fn tag_name(&self) -> String {
-        self.attr_names().allocate(&self.attrs.tag)
-    }
-
     /// Generates the model of an externally tagged case with the given payload.
     fn external(&self, case: &Case, typ: &ir::Type) -> Code {
         let typ = self.ctx.resolve_type(self.def, typ);
@@ -263,9 +296,9 @@ impl Models<'_> {
     /// Generates the model of an internally or adjacently tagged case.
     fn tagged(&self, case: &Case) -> Result<Code> {
         let tag_value = string_literal(&case.json_name);
-        let mut names = self.attr_names();
+        let mut names = self.ctx.attr_names(&["payload", &self.tag_attr]);
         let mut fields = vec![plain_field(
-            &names.allocate(&self.attrs.tag),
+            &self.tag_attr,
             &self.attrs.tag,
             &format!("_typing.Literal[{tag_value}]"),
             Some(&tag_value),
@@ -273,15 +306,10 @@ impl Models<'_> {
         let Some(typ) = &case.def.typ else {
             return Ok(model("_sidex.Model", case, fields, None));
         };
-        let is_merged = self
-            .attrs
-            .is_payload_merged(self.ctx.unit, &case.attrs, typ);
         let resolved = self.ctx.unit.resolve_aliases(typ);
-        let payload = if is_merged
+        let payload = if let Some((record_def, record)) = merged_record(self.ctx, self.attrs, case)
             && let ir::TypeKind::Instance(instance) = &resolved.kind
-            && let ir::DefKind::RecordType(record) = &self.ctx.unit[instance.def].kind
         {
-            let record_def = &self.ctx.unit[instance.def];
             let names = allocate_names(self.ctx, record_def, record, &mut names)?;
             fields.extend(self.merged_fields(instance, record, &names)?);
             let typ = self.ctx.resolve_type(self.def, &resolved);

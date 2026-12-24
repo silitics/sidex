@@ -42,7 +42,7 @@ def test_variants(names):
     value = {"@type": "Created", "type": "a", "payload": "b"}
     assert round_trip(names.Event, value) == value
     event = pydantic.TypeAdapter(names.Event).validate_python(value)
-    assert event.payload() == names.Created(type_="a", payload="b")
+    assert event.payload() == names.Created(type="a", payload="b")
     value = {"@type": "Renamed", "content": "a"}
     assert round_trip(names.Event, value) == value
 
