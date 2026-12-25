@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
-    "bundle", ["tests/json", "tests/py/timestamp", "tests/py/opaque"]
+    "bundle", ["tests/json", "tests/py/names", "tests/py/timestamp", "tests/py/opaque"]
 )
 def test_generated_package_passes_strict_mypy(sidex_bin, tmp_path, bundle):
     """Check records, variants, generics, inline fields, and built-ins without ignores."""

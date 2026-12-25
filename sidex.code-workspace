@@ -13,10 +13,6 @@
             "path": "./languages/typescript",
         },
         {
-            "name": "Language: Rust",
-            "path": "./languages/rust",
-        },
-        {
             "name": "VS Code Extension",
             "path": "./editors/vscode"
         }

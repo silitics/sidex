@@ -8,16 +8,6 @@ importers:
 
   .: {}
 
-  examples/todo-list:
-    dependencies:
-      '@sidex/types':
-        specifier: workspace:*
-        version: link:../../packages/types
-    devDependencies:
-      typescript:
-        specifier: ^4.8.4
-        version: 4.9.5
-
   packages/types:
     devDependencies:
       typescript:
@@ -32,18 +22,11 @@ importers:
 
 packages:
 
-  typescript@4.9.5:
-    resolution: {integrity: sha512-1FXk9E2Hm+QzZQ7z+McJiHL4NW1F2EzMu9Nq9i3zAaGqibafqYwCVU6WyWAuyQRRzOlxou8xZSyXLEN8oKj24g==}
-    engines: {node: '>=4.2.0'}
-    hasBin: true
-
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
 
 snapshots:
-
-  typescript@4.9.5: {}
 
   typescript@6.0.3: {}

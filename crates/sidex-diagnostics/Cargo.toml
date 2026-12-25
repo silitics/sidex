@@ -13,10 +13,6 @@ homepage.workspace = true
 ariadne.workspace = true # PRIVATE
 # Required for thread-local diagnostic contexts.
 scoped-tls.workspace = true # PRIVATE
-# Required for locks and other concurrency primitives.
-parking_lot.workspace = true # PRIVATE
-# Required for wrapping and handling generic errors.
-anyhow.workspace = true # PRIVATE
 # Required for Sidex IR data structures.
 sidex-ir.workspace = true # PUBLIC
 

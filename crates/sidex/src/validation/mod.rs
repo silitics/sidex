@@ -45,6 +45,7 @@
 //! | `_.size` compared with a literal | `min_size`, `max_size`, `eq_size`, or `ne_size` |
 //! | `matches` | `regex` |
 //! | any other comparison | `invalid` |
+//! | any rule that does not fit the type of the value | `invalid_rule` |
 //!
 //! Evaluation requires the `validation` feature, which is enabled by default.
 //!
@@ -52,7 +53,7 @@
 //! [`FieldShape::rules`]: crate::shape::FieldShape::rules
 
 #[cfg(feature = "validation")]
-pub use self::evaluate::validate;
+pub use self::check::validate;
 #[cfg(feature = "validation")]
 pub use self::report::ValidationError;
 #[cfg(feature = "validation")]
@@ -62,6 +63,8 @@ pub use self::rule::Expr;
 pub use self::rule::Operand;
 pub use self::rule::Rule;
 
+#[cfg(feature = "validation")]
+mod check;
 #[cfg(feature = "validation")]
 mod evaluate;
 #[cfg(feature = "validation")]

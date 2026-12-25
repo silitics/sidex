@@ -1,325 +1,144 @@
-//! Code generation context.
-
-use std::str::FromStr;
+//! Context of the code being generated.
+//!
+//! A [`SchemaCtx`] knows by which paths a schema's module can refer to
+//! definitions. [`SchemaCtx::resolve_type`] turns types of the IR into Rust
+//! types.
 
 use proc_macro2::TokenStream;
 use quote::ToTokens;
-use quote::format_ident;
 use quote::quote;
-use serde::Deserialize;
-use serde::de::IntoDeserializer;
-use sidex_attrs_rust::Visibility;
-use sidex_attrs_rust::field_attrs as rust_field_attrs;
+use sidex_attrs_rust::rust_ident;
+use sidex_gen::diagnostics::Diagnostic;
+use sidex_gen::diagnostics::Result;
 use sidex_gen::ir;
 
 use crate::config::Config;
+use crate::config::OpaqueLowering;
 
-pub struct RustField {
-    pub ident: syn::Ident,
-    pub name: String,
-    pub ty: syn::Type,
-    pub vis: syn::Visibility,
-    pub is_optional: bool,
-    pub inner_ty: syn::Type,
-}
-
-pub struct RustVariant {
-    pub ident: syn::Ident,
-    pub name: String,
-    pub ty: Option<syn::Type>,
-}
-
-pub struct RustTy {
-    pub ident: syn::Ident,
-    pub name: String,
-}
-
-pub struct Generics {
-    generics: syn::Generics,
-}
-
-impl Generics {
-    pub fn new(def: &ir::Def) -> Self {
-        let mut generics = syn::Generics::default();
-        for var in &def.vars {
-            let ident = format_ident!("{}", var.name.as_str());
-            let param = syn::GenericParam::Type(ident.into());
-            generics.params.push(param);
-        }
-        Self { generics }
-    }
-
-    pub fn split_for_impl(
-        &self,
-    ) -> (
-        syn::ImplGenerics<'_>,
-        syn::TypeGenerics<'_>,
-        Option<&syn::WhereClause>,
-    ) {
-        self.generics.split_for_impl()
-    }
-}
-
+/// Context of the code generated for a bundle.
 #[derive(Clone)]
 pub struct BundleCtx<'cx> {
+    /// Configuration of the generator.
     pub cfg: &'cx Config,
+    /// Unit containing the bundle.
     pub unit: &'cx ir::Ir,
+    /// Index of the bundle.
     pub bundle_idx: ir::BundleIdx,
+    /// The bundle.
     pub bundle: &'cx ir::Bundle,
 }
 
-impl<'cx> BundleCtx<'cx> {
-    pub fn get_plugin_config<T: Default + for<'de> Deserialize<'de>>(&self, name: &str) -> T {
-        self.cfg
-            .plugin
-            .get(name)
-            .map(|plugin_cfg| T::deserialize(plugin_cfg.clone().into_deserializer()).unwrap())
-            .unwrap_or_default()
-    }
-}
-
+/// Context of the module generated for a schema.
 #[derive(Clone)]
 pub struct SchemaCtx<'cx> {
+    /// Context of the bundle containing the schema.
     pub bundle_ctx: BundleCtx<'cx>,
+    /// Index of the schema.
     pub schema_idx: ir::SchemaIdx,
+    /// The schema.
     pub schema: &'cx ir::Schema,
 }
 
-pub struct TypeInfo {
-    pub ident: syn::Ident,
-    pub vis: syn::Visibility,
-    pub generics: TokenStream,
-}
-
-pub struct FieldInfo {
-    pub name: syn::Ident,
-    pub typ: syn::Type,
-    pub vis: Visibility,
-}
-
-impl<'cx> SchemaCtx<'cx> {
-    pub fn ty(&self, def: &ir::Def) -> RustTy {
-        RustTy {
-            ident: format_ident!("{}", def.name.as_str()),
-            name: def.name.as_str().to_owned(),
-        }
-    }
-
-    pub fn field(&self, def: &ir::Def, field: &ir::Field) -> RustField {
-        let attrs = rust_field_attrs(field).map_err(|_| ()).unwrap();
-
-        let ident = format_ident!(
-            "{}",
-            attrs.name.as_deref().unwrap_or_else(|| field.name.as_str())
-        );
-        let name = field.name.as_str().to_owned();
-        let mut inner_ty = self.resolve_type(def, &field.typ);
-
-        for wrapper in attrs.wrappers {
-            let wrapper = TokenStream::from_str(&wrapper.wrapper).unwrap();
-            inner_ty = syn::parse2(quote! { #wrapper < #inner_ty > }).unwrap()
-        }
-
-        let ty = if field.is_optional {
-            syn::parse2::<syn::Type>(quote! { ::core::option::Option< #inner_ty > }).unwrap()
-        } else {
-            inner_ty.clone()
-        };
-
-        let vis = syn::parse2(attrs.visibility.to_token_stream()).unwrap();
-
-        RustField {
-            ident,
-            name,
-            ty,
-            vis,
-            is_optional: field.is_optional,
-            inner_ty,
-        }
-    }
-
-    pub fn variant(&self, def: &ir::Def, variant: &ir::Variant) -> RustVariant {
-        let ident = format_ident!("{}", variant.name.as_str());
-        let name = variant.name.as_str().to_owned();
-        let ty = variant.typ.as_ref().map(|typ| self.resolve_type(def, typ));
-        RustVariant { ident, name, ty }
-    }
-
-    pub fn field_info(&self, def: &ir::Def, field: &ir::Field) -> FieldInfo {
-        let attrs = rust_field_attrs(field).map_err(|_| ()).unwrap();
-
-        let name = format_ident!(
-            "{}",
-            attrs.name.as_deref().unwrap_or_else(|| field.name.as_str())
-        );
-        let mut typ = self.resolve_type_old(def, &field.typ, false);
-        for wrapper in attrs.wrappers {
-            let wrapper = TokenStream::from_str(&wrapper.wrapper).unwrap();
-            typ = quote! { #wrapper < #typ > }
-        }
-        if field.is_optional {
-            typ = quote! { ::std::option::Option< #typ > };
-        }
-        let vis = attrs.visibility;
-        FieldInfo {
-            name,
-            typ: syn::parse2::<syn::Type>(typ).unwrap(),
-            vis,
-        }
-    }
-
-    pub fn generics(&self, def: &ir::Def) -> Generics {
-        Generics::new(def)
-    }
-
-    pub fn type_info(&self, def: &ir::Def) -> TypeInfo {
-        let ident = format_ident!("{}", def.name.as_str());
-        let vars = self.generic_type_vars(def);
-        let generics = quote! { < #vars > };
-        let vis = syn::parse_str::<syn::Visibility>("pub").unwrap();
-        TypeInfo {
-            ident,
-            vis,
-            generics,
-        }
-    }
-
-    pub fn resolve_type_var(&self, def: &ir::Def, var: &ir::TypeVarType) -> syn::Ident {
-        format_ident!("{}", def[var.idx].name.as_str())
-    }
-
-    pub fn generic_type_vars(&self, def: &ir::Def) -> TokenStream {
-        if def.vars.is_empty() {
-            quote! {}
-        } else {
-            let vars = def
-                .vars
-                .iter()
-                .map(|var| format_ident!("{}", var.name.as_str()));
-
-            quote! { #(#vars , )* }
-        }
-    }
-
-    pub fn generic_type_vars_with_bounds(&self, def: &ir::Def, bounds: TokenStream) -> TokenStream {
-        if def.vars.is_empty() {
-            quote! {}
-        } else {
-            let vars = def
-                .vars
-                .iter()
-                .map(|var| format_ident!("{}", var.name.as_str()));
-
-            quote! { #(#vars: #bounds , )* }
-        }
-    }
-
-    pub fn fully_qualified_type_name(&self, instance: &ir::InstanceType) -> String {
-        let unit = self.bundle_ctx.unit;
-        let bundle = &unit[instance.def.bundle];
-        let schema = &unit[instance.def.schema];
-        let def = &unit[instance.def];
-
-        format!(
-            "::{}::{}::{}",
-            bundle.metadata.name,
-            schema.name,
-            def.name.as_str()
-        )
-    }
-
-    pub fn resolve_type(&self, def: &ir::Def, typ: &ir::Type) -> syn::Type {
-        syn::parse2(self.resolve_type_old(def, typ, false)).unwrap()
-    }
-
-    pub fn resolve_type_old(
-        &self,
-        def: &ir::Def,
-        typ: &ir::Type,
-        extra_super: bool,
-    ) -> TokenStream {
-        // println!("Resolving type {:?}", typ);
-        match &typ.kind {
+impl SchemaCtx<'_> {
+    /// Generates the Rust type for `typ`, which occurs in the definition `def`.
+    ///
+    /// Fails if the configured Rust type or path is invalid, or if no path is
+    /// configured for the bundle that the type belongs to.
+    pub fn resolve_type(&self, def: &ir::Def, typ: &ir::Type) -> Result<TokenStream> {
+        let instance = match &typ.kind {
             ir::TypeKind::TypeVar(var) => {
-                let var = format_ident!("{}", def[var.idx].name.as_str());
-                quote! { #var }
+                return Ok(rust_ident(def[var.idx].name.as_str())?.into_token_stream());
             }
-            ir::TypeKind::Instance(instance) => {
-                let unit = self.bundle_ctx.unit;
-                let bundle = &unit[instance.def.bundle];
-                let schema = &unit[instance.def.schema];
-                let instance_def = &unit[instance.def];
-
-                let qualified_path = format!(
-                    "::{}::{}::{}",
-                    bundle.metadata.name,
-                    schema.name,
-                    instance_def.name.as_str()
-                );
-
-                let typ = if let Some(path) = self.bundle_ctx.cfg.types.table.get(&qualified_path) {
-                    let rust_type = syn::parse_str::<syn::Type>(path).unwrap();
-                    rust_type.to_token_stream()
-                } else {
-                    if instance.def.bundle == self.bundle_ctx.bundle_idx {
-                        let def_name = format_ident!("{}", &instance_def.name.as_str());
-                        let prefix = if extra_super {
-                            quote! { super::}
-                        } else {
-                            quote! {}
-                        };
-                        if instance.def.schema == self.schema_idx {
-                            quote! { #prefix #def_name }
-                        } else {
-                            let schema_name = format_ident!("{}", &schema.name);
-                            quote! { #prefix super::#schema_name::#def_name }
-                        }
-                    } else {
-                        let external_path = self
-                            .bundle_ctx
-                            .cfg
-                            .external
-                            .get(&bundle.metadata.name)
-                            .unwrap_or_else(|| {
-                                panic!(
-                                    "no Rust type or external bundle configured for `{qualified_path}`"
-                                )
-                            });
-                        let parsed = syn::parse_str::<TokenStream>(external_path).unwrap();
-                        let schema_name = format_ident!("{}", &schema.name);
-                        let def_name = format_ident!("{}", &instance_def.name.as_str());
-                        quote! { #parsed::#schema_name::#def_name }
-                    }
-                };
-
-                // In plain-JSON lowering, the key type of `Map<K, V>` is
-                // forced to a string since JSON object keys are always strings.
-                // The original key type may lower to something that doesn't
-                // implement `Eq + Hash`, for instance, a freeform value.
-                let force_string_keyed_map = matches!(
-                    self.bundle_ctx.cfg.opaque_lowering,
-                    crate::config::OpaqueLowering::Json,
-                ) && qualified_path == "::core::builtins::Map";
-
-                let subst = instance
-                    .subst
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, t)| {
-                        if force_string_keyed_map && idx == 0 {
-                            quote! { ::sidex::types::Str }
-                        } else {
-                            self.resolve_type_old(def, t, extra_super)
-                        }
-                    })
-                    .collect::<Vec<_>>();
-
-                if subst.is_empty() {
-                    typ
-                } else {
-                    quote! { #typ < #(#subst , )* > }
-                }
-            }
+            ir::TypeKind::Instance(instance) => instance,
+        };
+        let mut args = instance
+            .subst
+            .iter()
+            .map(|arg| self.resolve_type(def, arg))
+            .collect::<Result<Vec<_>>>()?;
+        let unit = self.bundle_ctx.unit;
+        if self.bundle_ctx.cfg.opaque_lowering == OpaqueLowering::Json
+            && unit.builtin(&unit[instance.def]) == Some(ir::Builtin::Map)
+        {
+            // Keys may otherwise lower to JSON values, which cannot be hashed.
+            args[0] = quote! { ::sidex::types::Str };
         }
+        let path = self.def_path(instance.def)?;
+        Ok(if args.is_empty() {
+            path
+        } else {
+            quote! { #path < #(#args , )* > }
+        })
+    }
+
+    /// Generates the path of the Rust type for a definition, without arguments.
+    fn def_path(&self, def_ref: ir::DefRef) -> Result<TokenStream> {
+        let BundleCtx { cfg, unit, .. } = &self.bundle_ctx;
+        let def = &unit[def_ref];
+        let path = unit.def_path(def);
+        if let Some(configured) = cfg.types.table.get(&path.to_string()) {
+            let rust_type = syn::parse_str::<syn::Type>(configured).map_err(|error| {
+                Diagnostic::error(format!(
+                    "Invalid Rust type `{configured}` for `{path}`: {error}."
+                ))
+            })?;
+            return Ok(rust_type.into_token_stream());
+        }
+        if let Some(builtin) = unit.builtin(def) {
+            return Ok(builtin_type(builtin));
+        }
+        let ident = rust_ident(path.def)?;
+        if def_ref.schema == self.schema_idx {
+            return Ok(quote! { #ident });
+        }
+        let schema_ident = rust_ident(path.schema)?;
+        if def_ref.bundle == self.bundle_ctx.bundle_idx {
+            return Ok(quote! { super::#schema_ident::#ident });
+        }
+        let bundle = path.bundle;
+        let Some(external) = cfg.external.get(bundle) else {
+            return Err(Box::new(
+                Diagnostic::error(format!(
+                    "No Rust module configured for bundle `{bundle}`, which `{path}` belongs to."
+                ))
+                .with_help(format!(
+                    "Add `{bundle}` to the `external` setting of the `rust` backend."
+                )),
+            ));
+        };
+        let module = syn::parse_str::<syn::Path>(external).map_err(|error| {
+            Diagnostic::error(format!(
+                "Invalid Rust path `{external}` for bundle `{bundle}`: {error}."
+            ))
+        })?;
+        Ok(quote! { #module::#schema_ident::#ident })
+    }
+}
+
+/// Generates the Rust type for a builtin, without arguments.
+fn builtin_type(builtin: ir::Builtin) -> TokenStream {
+    use ir::Builtin;
+
+    match builtin {
+        Builtin::String => quote! { ::sidex::types::Str },
+        Builtin::Bytes => quote! { ::sidex::types::Bytes },
+        Builtin::I8 => quote! { i8 },
+        Builtin::I16 => quote! { i16 },
+        Builtin::I32 => quote! { i32 },
+        Builtin::I64 => quote! { i64 },
+        Builtin::U8 => quote! { u8 },
+        Builtin::U16 => quote! { u16 },
+        Builtin::U32 => quote! { u32 },
+        Builtin::U64 => quote! { u64 },
+        Builtin::Idx => quote! { usize },
+        Builtin::F32 => quote! { f32 },
+        Builtin::F64 => quote! { f64 },
+        Builtin::Bool => quote! { bool },
+        Builtin::Uuid => quote! { ::sidex::types::Uuid },
+        Builtin::Timestamp => quote! { ::sidex::types::Timestamp },
+        Builtin::Date => quote! { ::sidex::types::Date },
+        Builtin::Json => quote! { ::sidex::types::JsonValue },
+        Builtin::Sequence => quote! { ::sidex::types::Seq },
+        Builtin::Map => quote! { ::sidex::types::Map },
     }
 }

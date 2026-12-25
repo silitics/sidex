@@ -1,29 +1,29 @@
 /// An arbitrary, schema-validated Sidex value.
 ///
-/// Used by [`typed_attrs`] to carry the parsed result of a plugin's typed
+/// Used by `typed_attrs` to carry the parsed result of a plugin's typed
 /// attribute schema in the JSON representation of the schema's types.
 /// Producers and consumers communicate through this representation, validated
 /// at IR build time against the plugin's Sidex schema.
 alias Value: json
 
 /// Uniquely identifies a source in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper SourceIdx: idx
 
 /// Uniquely identifies a bundle in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper BundleIdx: idx
 
 /// Uniquely identifies a schema in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper SchemaIdx: idx
 
 /// Uniquely identifies a definition in an IR.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper DefIdx: idx
 
 /// Uniquely identifies a type variable in a definition.
-#[rust(derive(Copy, PartialEq, Eq, Hash))]
+#[rust(derive(Copy, PartialEq, Eq, PartialOrd, Ord, Hash))]
 wrapper TypeVarIdx: idx
 
 /// References a definition.
@@ -41,7 +41,7 @@ record DefRef {
 /// downstream code generators consume.
 ///
 /// Every [`DefRef`] reachable from the IR resolves to a real entry in
-/// [`Ir.defs`]. Codegens walk this graph without needing to think about
+/// `Ir.defs`. Codegens walk this graph without needing to think about
 /// names, imports, or version constraints — those concerns are handled
 /// before the IR is built.
 #[rust(attr(non_exhaustive))]
@@ -144,7 +144,7 @@ record Schema {
     attrs: [Attr],
     /// The parsed, schema-validated attributes, keyed by plugin id.
     /// Populated by the compiler for plugins whose attribute schemas are
-    /// loaded; raw [`attrs`] remains the round-trip form for unknown plugins.
+    /// loaded; raw `attrs` remains the round-trip form for unknown plugins.
     #[default]
     typed_attrs: [string: Value],
     /// The definitions of the schema.
@@ -164,8 +164,9 @@ record Schema {
     span?: Span,
 }
 
-/// What a name in a schema's [`imports`] table resolves to.
+/// What a name in a schema's `imports` table resolves to.
 #[json(tagged = internally)]
+#[rust(derive(Copy, PartialEq, Eq))]
 variant ImportTarget {
     /// Another bundle, e.g. `import other_bundle`.
     Bundle: BundleIdx,
@@ -314,9 +315,8 @@ record Type {
 
 /// An abstract type kind.
 ///
-/// Built-in types like `[T]`, `[K: V]`, and `()` are represented as
-/// instantiations of `core::builtins::Sequence`, `core::builtins::Map`,
-/// and `core::builtins::unit`. There is no separate variant for them.
+/// The types `[T]` and `[K: V]` are represented as instantiations of
+/// `core::builtins::Sequence` and `core::builtins::Map`.
 #[json(tagged = internally)]
 variant TypeKind {
     /// A type to be determined via substitution of the respective type variable.
@@ -347,9 +347,9 @@ record InstanceType {
 record Span {
     /// The source.
     src: SourceIdx,
-    /// The start character.
+    /// The position of the first character.
     start: idx,
-    /// The included end character.
+    /// The position after the last character.
     end: idx,
 }
 
@@ -377,7 +377,7 @@ variant AttrKind {
     /// `{ … }` body in `#[validate({ 0 <= _ <= 100 })]`. Carries the value
     /// directly, with no path. The typed-attrs parser binds these to a
     /// designated schema field (the first field whose declared type is
-    /// the [`core::attrs::Tokens`] marker, in source order).
+    /// the `core::attrs::Tokens` marker, in source order).
     Value: AttrValue,
 }
 
@@ -408,7 +408,7 @@ variant AttrValue {
     String: string,
     /// A `::`-separated path.
     Path: string,
-    /// A `{ … }`-form value carrying source verbatim.
+    /// A `{ … }`-form value carrying tokens as text.
     ///
     /// Plugins that opt into this form (via a typed-attrs schema field of
     /// type `core::attrs::Tokens`) capture the source text and parse it
@@ -419,13 +419,13 @@ variant AttrValue {
 
 /// A `{ … }`-form attribute value.
 ///
-/// Carries the verbatim source text between the `{` and `}` (both excluded)
-/// along with the span covering that text. Plugin codegens parse the text
+/// Carries the text of the tokens between the `{` and `}` (both excluded)
+/// along with the span covering those tokens. Plugin codegens parse the text
 /// with their own grammar.
 #[rust(attr(non_exhaustive))]
 record TokensValue {
-    /// Verbatim source between the surrounding `{` and `}`, both excluded.
+    /// The tokens between the surrounding `{` and `}`, both excluded.
     text: string,
-    /// Span of [`text`] within the originating source.
+    /// Span of `text` within the originating source.
     span?: Span,
 }

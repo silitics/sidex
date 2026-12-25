@@ -7,12 +7,13 @@ pub mod ir {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
-    #[doc = "An arbitrary, schema-validated Sidex value.\n\nUsed by [`typed_attrs`] to carry the parsed result of a plugin's typed\nattribute schema in the JSON representation of the schema's types.\nProducers and consumers communicate through this representation, validated\nat IR build time against the plugin's Sidex schema.\n"]
+    #[doc = "An arbitrary, schema-validated Sidex value.\n\nUsed by `typed_attrs` to carry the parsed result of a plugin's typed\nattribute schema in the JSON representation of the schema's types.\nProducers and consumers communicate through this representation, validated\nat IR build time against the plugin's Sidex schema.\n"]
     pub type Value = ::sidex::types::JsonValue;
     #[doc = "Uniquely identifies a source in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct SourceIdx(pub(crate) usize);
     impl ::std::convert::From<SourceIdx> for usize {
         fn from(wrapped: SourceIdx) -> Self {
@@ -34,6 +35,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -54,7 +57,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a bundle in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct BundleIdx(pub(crate) usize);
     impl ::std::convert::From<BundleIdx> for usize {
         fn from(wrapped: BundleIdx) -> Self {
@@ -76,6 +79,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -96,7 +101,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a schema in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct SchemaIdx(pub(crate) usize);
     impl ::std::convert::From<SchemaIdx> for usize {
         fn from(wrapped: SchemaIdx) -> Self {
@@ -118,6 +123,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -138,7 +145,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a definition in an IR.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct DefIdx(pub(crate) usize);
     impl ::std::convert::From<DefIdx> for usize {
         fn from(wrapped: DefIdx) -> Self {
@@ -160,6 +167,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -180,7 +189,7 @@ pub mod ir {
         }
     }
     #[doc = "Uniquely identifies a type variable in a definition.\n"]
-    #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash)]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct TypeVarIdx(pub(crate) usize);
     impl ::std::convert::From<TypeVarIdx> for usize {
         fn from(wrapped: TypeVarIdx) -> Self {
@@ -202,6 +211,8 @@ pub mod ir {
                     ::sidex::shape::Attr::Path("Copy"),
                     ::sidex::shape::Attr::Path("PartialEq"),
                     ::sidex::shape::Attr::Path("Eq"),
+                    ::sidex::shape::Attr::Path("PartialOrd"),
+                    ::sidex::shape::Attr::Path("Ord"),
                     ::sidex::shape::Attr::Path("Hash"),
                 ],
             }],
@@ -265,7 +276,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for DefRef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -280,7 +290,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for DefRef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -358,7 +367,7 @@ pub mod ir {
             self
         }
     }
-    #[doc = "Sidex IR — a fully-resolved, mostly-processed representation that\ndownstream code generators consume.\n\nEvery [`DefRef`] reachable from the IR resolves to a real entry in\n[`Ir.defs`]. Codegens walk this graph without needing to think about\nnames, imports, or version constraints — those concerns are handled\nbefore the IR is built.\n"]
+    #[doc = "Sidex IR — a fully-resolved, mostly-processed representation that\ndownstream code generators consume.\n\nEvery [`DefRef`] reachable from the IR resolves to a real entry in\n`Ir.defs`. Codegens walk this graph without needing to think about\nnames, imports, or version constraints — those concerns are handled\nbefore the IR is built.\n"]
     #[derive(Clone, Debug)]
     #[non_exhaustive]
     pub struct Ir {
@@ -375,7 +384,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for Ir {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Ir" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("bundles" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Bundle , > > ,) . with_docs ("The bundles of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("schemas" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The schemas of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("defs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Def , > > ,) . with_docs ("The definitions of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("sources" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Source , > > ,) . with_docs ("The sources of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("root" , :: sidex :: shape :: shape_of :: < BundleIdx > ,) . with_docs ("The bundle this IR was assembled around. Codegens typically only\nemit code for definitions belonging to schemas in this bundle.\n")]))) . with_docs ("Sidex IR — a fully-resolved, mostly-processed representation that\ndownstream code generators consume.\n\nEvery [`DefRef`] reachable from the IR resolves to a real entry in\n[`Ir.defs`]. Codegens walk this graph without needing to think about\nnames, imports, or version constraints — those concerns are handled\nbefore the IR is built.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Ir" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("bundles" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Bundle , > > ,) . with_docs ("The bundles of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("schemas" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The schemas of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("defs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Def , > > ,) . with_docs ("The definitions of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("sources" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Source , > > ,) . with_docs ("The sources of the IR.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("root" , :: sidex :: shape :: shape_of :: < BundleIdx > ,) . with_docs ("The bundle this IR was assembled around. Codegens typically only\nemit code for definitions belonging to schemas in this bundle.\n")]))) . with_docs ("Sidex IR — a fully-resolved, mostly-processed representation that\ndownstream code generators consume.\n\nEvery [`DefRef`] reachable from the IR resolves to a real entry in\n`Ir.defs`. Codegens walk this graph without needing to think about\nnames, imports, or version constraints — those concerns are handled\nbefore the IR is built.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for Ir {
@@ -384,7 +393,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Ir {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -401,7 +409,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Ir {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -536,7 +543,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Source {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -558,7 +564,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Source {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -638,11 +643,11 @@ pub mod ir {
         #[doc = "Whether the bundle is internal to the compiler.\n\nInternal bundles (the standard library, plugin attribute schemas\nauto-loaded by the compiler) are loaded automatically alongside any\nuser bundle so that the typed-attrs parser can validate plugin\nattributes. Code generators should usually skip them since their\ndefs are not part of the user's API surface.\n"]
         pub is_internal: bool,
         #[doc = "The groups declared by the bundle, keyed by name.\n"]
-        pub groups: ::std::collections::HashMap<::std::string::String, Group>,
+        pub groups: ::std::collections::BTreeMap<::std::string::String, Group>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for Bundle {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Bundle" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("metadata" , :: sidex :: shape :: shape_of :: < Metadata > ,) . with_docs ("The metadata of the bundle.\n") , :: sidex :: shape :: FieldShape :: new ("schemas" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < SchemaIdx , > > ,) . with_docs ("The schemas of the bundle.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("is_internal" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("Whether the bundle is internal to the compiler.\n\nInternal bundles (the standard library, plugin attribute schemas\nauto-loaded by the compiler) are loaded automatically alongside any\nuser bundle so that the typed-attrs parser can validate plugin\nattributes. Code generators should usually skip them since their\ndefs are not part of the user's API surface.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) . json_name ("isInternal") , :: sidex :: shape :: FieldShape :: new ("groups" , :: sidex :: shape :: shape_of :: < :: std :: collections :: HashMap < :: std :: string :: String , Group , > > ,) . with_docs ("The groups declared by the bundle, keyed by name.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")])]))) . with_docs ("A bundle is a flat collection of schemas evolving together.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Bundle" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("metadata" , :: sidex :: shape :: shape_of :: < Metadata > ,) . with_docs ("The metadata of the bundle.\n") , :: sidex :: shape :: FieldShape :: new ("schemas" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < SchemaIdx , > > ,) . with_docs ("The schemas of the bundle.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("is_internal" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("Whether the bundle is internal to the compiler.\n\nInternal bundles (the standard library, plugin attribute schemas\nauto-loaded by the compiler) are loaded automatically alongside any\nuser bundle so that the typed-attrs parser can validate plugin\nattributes. Code generators should usually skip them since their\ndefs are not part of the user's API surface.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) . json_name ("isInternal") , :: sidex :: shape :: FieldShape :: new ("groups" , :: sidex :: shape :: shape_of :: < :: std :: collections :: BTreeMap < :: std :: string :: String , Group , > > ,) . with_docs ("The groups declared by the bundle, keyed by name.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")])]))) . with_docs ("A bundle is a flat collection of schemas evolving together.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for Bundle {
@@ -651,7 +656,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Bundle {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -667,7 +671,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Bundle {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -676,7 +679,7 @@ pub mod ir {
             let mut __field_1 = ::std::option::Option::<::std::vec::Vec<SchemaIdx>>::None;
             let mut __field_2 = ::std::option::Option::<bool>::None;
             let mut __field_3 = ::std::option::Option::<
-                ::std::collections::HashMap<::std::string::String, Group>,
+                ::std::collections::BTreeMap<::std::string::String, Group>,
             >::None;
             decoder.record(<Self as ::sidex::Shaped>::SHAPE, &mut |index, decoder| {
                 match index {
@@ -695,7 +698,7 @@ pub mod ir {
                             ::std::option::Option::Some(<bool as ::sidex::Decode>::decode(decoder)?)
                     }
                     3usize => {
-                        __field_3 = ::std::option::Option::Some(<::std::collections::HashMap<
+                        __field_3 = ::std::option::Option::Some(<::std::collections::BTreeMap<
                             ::std::string::String,
                             Group,
                         > as ::sidex::Decode>::decode(
@@ -761,7 +764,7 @@ pub mod ir {
         #[doc = "Sets the value of `groups`."]
         pub fn set_groups(
             &mut self,
-            groups: ::std::collections::HashMap<::std::string::String, Group>,
+            groups: ::std::collections::BTreeMap<::std::string::String, Group>,
         ) -> &mut Self {
             self.groups = groups;
             self
@@ -769,7 +772,7 @@ pub mod ir {
         #[doc = "Sets the value of `groups`."]
         pub fn with_groups(
             mut self,
-            groups: ::std::collections::HashMap<::std::string::String, Group>,
+            groups: ::std::collections::BTreeMap<::std::string::String, Group>,
         ) -> Self {
             self.groups = groups;
             self
@@ -810,7 +813,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Group {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -823,7 +825,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Group {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -928,7 +929,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Metadata {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -952,7 +952,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Metadata {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1106,7 +1105,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Ident {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1124,7 +1122,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Ident {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1211,7 +1208,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Docs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1224,7 +1220,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Docs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1277,12 +1272,12 @@ pub mod ir {
         pub docs: ::std::option::Option<Docs>,
         #[doc = "The attributes of the schema.\n"]
         pub attrs: ::std::vec::Vec<Attr>,
-        #[doc = "The parsed, schema-validated attributes, keyed by plugin id.\nPopulated by the compiler for plugins whose attribute schemas are\nloaded; raw [`attrs`] remains the round-trip form for unknown plugins.\n"]
-        pub typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+        #[doc = "The parsed, schema-validated attributes, keyed by plugin id.\nPopulated by the compiler for plugins whose attribute schemas are\nloaded; raw `attrs` remains the round-trip form for unknown plugins.\n"]
+        pub typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         #[doc = "The definitions of the schema.\n"]
         pub defs: ::std::vec::Vec<DefIdx>,
         #[doc = "Names visible in the schema's namespace, keyed by the local name\neach entry is reachable as. Includes same-schema defs, imports\n(including wildcard expansions), and the implicit `core::builtins`\ndefs. Mirrors the table the resolver consults at build time so\npost-build passes (typed-attrs `TypeRef` resolution, lints) can\nlook up a name without re-parsing the imports.\n"]
-        pub imports: ::std::collections::HashMap<::std::string::String, ImportTarget>,
+        pub imports: ::std::collections::BTreeMap<::std::string::String, ImportTarget>,
         #[doc = "The source of the schema.\n"]
         pub source: ::std::option::Option<SourceIdx>,
         #[doc = "The optional span of the schema.\n"]
@@ -1290,7 +1285,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for Schema {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Schema" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("bundle" , :: sidex :: shape :: shape_of :: < BundleIdx > ,) . with_docs ("The bundle the schema is part of.\n") , :: sidex :: shape :: FieldShape :: new ("name" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The name of the schema.\n") , :: sidex :: shape :: FieldShape :: new ("docs" , :: sidex :: shape :: shape_of :: < Docs > ,) . with_docs ("The documentation of the schema.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("attrs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Attr , > > ,) . with_docs ("The attributes of the schema.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("typed_attrs" , :: sidex :: shape :: shape_of :: < :: std :: collections :: HashMap < :: std :: string :: String , Value , > > ,) . with_docs ("The parsed, schema-validated attributes, keyed by plugin id.\nPopulated by the compiler for plugins whose attribute schemas are\nloaded; raw [`attrs`] remains the round-trip form for unknown plugins.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) . json_name ("typedAttrs") , :: sidex :: shape :: FieldShape :: new ("defs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < DefIdx , > > ,) . with_docs ("The definitions of the schema.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("imports" , :: sidex :: shape :: shape_of :: < :: std :: collections :: HashMap < :: std :: string :: String , ImportTarget , > > ,) . with_docs ("Names visible in the schema's namespace, keyed by the local name\neach entry is reachable as. Includes same-schema defs, imports\n(including wildcard expansions), and the implicit `core::builtins`\ndefs. Mirrors the table the resolver consults at build time so\npost-build passes (typed-attrs `TypeRef` resolution, lints) can\nlook up a name without re-parsing the imports.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("source" , :: sidex :: shape :: shape_of :: < SourceIdx > ,) . with_docs ("The source of the schema.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("The optional span of the schema.\n") . optional ()]))) . with_docs ("A schema is a collection of definitions.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Schema" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("bundle" , :: sidex :: shape :: shape_of :: < BundleIdx > ,) . with_docs ("The bundle the schema is part of.\n") , :: sidex :: shape :: FieldShape :: new ("name" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The name of the schema.\n") , :: sidex :: shape :: FieldShape :: new ("docs" , :: sidex :: shape :: shape_of :: < Docs > ,) . with_docs ("The documentation of the schema.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("attrs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Attr , > > ,) . with_docs ("The attributes of the schema.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("typed_attrs" , :: sidex :: shape :: shape_of :: < :: std :: collections :: BTreeMap < :: std :: string :: String , Value , > > ,) . with_docs ("The parsed, schema-validated attributes, keyed by plugin id.\nPopulated by the compiler for plugins whose attribute schemas are\nloaded; raw `attrs` remains the round-trip form for unknown plugins.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) . json_name ("typedAttrs") , :: sidex :: shape :: FieldShape :: new ("defs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < DefIdx , > > ,) . with_docs ("The definitions of the schema.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("imports" , :: sidex :: shape :: shape_of :: < :: std :: collections :: BTreeMap < :: std :: string :: String , ImportTarget , > > ,) . with_docs ("Names visible in the schema's namespace, keyed by the local name\neach entry is reachable as. Includes same-schema defs, imports\n(including wildcard expansions), and the implicit `core::builtins`\ndefs. Mirrors the table the resolver consults at build time so\npost-build passes (typed-attrs `TypeRef` resolution, lints) can\nlook up a name without re-parsing the imports.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("source" , :: sidex :: shape :: shape_of :: < SourceIdx > ,) . with_docs ("The source of the schema.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("The optional span of the schema.\n") . optional ()]))) . with_docs ("A schema is a collection of definitions.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for Schema {
@@ -1299,7 +1294,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Schema {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1332,7 +1326,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Schema {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1342,11 +1335,11 @@ pub mod ir {
             let mut __field_2 = ::std::option::Option::<Docs>::None;
             let mut __field_3 = ::std::option::Option::<::std::vec::Vec<Attr>>::None;
             let mut __field_4 = ::std::option::Option::<
-                ::std::collections::HashMap<::std::string::String, Value>,
+                ::std::collections::BTreeMap<::std::string::String, Value>,
             >::None;
             let mut __field_5 = ::std::option::Option::<::std::vec::Vec<DefIdx>>::None;
             let mut __field_6 = ::std::option::Option::<
-                ::std::collections::HashMap<::std::string::String, ImportTarget>,
+                ::std::collections::BTreeMap<::std::string::String, ImportTarget>,
             >::None;
             let mut __field_7 = ::std::option::Option::<SourceIdx>::None;
             let mut __field_8 = ::std::option::Option::<Span>::None;
@@ -1372,7 +1365,7 @@ pub mod ir {
                         )
                     }
                     4usize => {
-                        __field_4 = ::std::option::Option::Some(<::std::collections::HashMap<
+                        __field_4 = ::std::option::Option::Some(<::std::collections::BTreeMap<
                             ::std::string::String,
                             Value,
                         > as ::sidex::Decode>::decode(
@@ -1385,7 +1378,7 @@ pub mod ir {
                         )
                     }
                     6usize => {
-                        __field_6 = ::std::option::Option::Some(<::std::collections::HashMap<
+                        __field_6 = ::std::option::Option::Some(<::std::collections::BTreeMap<
                             ::std::string::String,
                             ImportTarget,
                         > as ::sidex::Decode>::decode(
@@ -1486,7 +1479,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn set_typed_attrs(
             &mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> &mut Self {
             self.typed_attrs = typed_attrs;
             self
@@ -1494,7 +1487,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn with_typed_attrs(
             mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> Self {
             self.typed_attrs = typed_attrs;
             self
@@ -1512,7 +1505,7 @@ pub mod ir {
         #[doc = "Sets the value of `imports`."]
         pub fn set_imports(
             &mut self,
-            imports: ::std::collections::HashMap<::std::string::String, ImportTarget>,
+            imports: ::std::collections::BTreeMap<::std::string::String, ImportTarget>,
         ) -> &mut Self {
             self.imports = imports;
             self
@@ -1520,7 +1513,7 @@ pub mod ir {
         #[doc = "Sets the value of `imports`."]
         pub fn with_imports(
             mut self,
-            imports: ::std::collections::HashMap<::std::string::String, ImportTarget>,
+            imports: ::std::collections::BTreeMap<::std::string::String, ImportTarget>,
         ) -> Self {
             self.imports = imports;
             self
@@ -1546,8 +1539,8 @@ pub mod ir {
             self
         }
     }
-    #[doc = "What a name in a schema's [`imports`] table resolves to.\n"]
-    #[derive(Clone, Debug)]
+    #[doc = "What a name in a schema's `imports` table resolves to.\n"]
+    #[derive(Clone, Debug, Copy, PartialEq, Eq)]
     pub enum ImportTarget {
         #[doc = "Another bundle, e.g. `import other_bundle`.\n"]
         Bundle(BundleIdx),
@@ -1558,7 +1551,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for ImportTarget {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::ImportTarget" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bundle" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < BundleIdx >) ,) . with_docs ("Another bundle, e.g. `import other_bundle`.\n") , :: sidex :: shape :: CaseShape :: new ("Schema" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < SchemaIdx >) ,) . with_docs ("A schema in some bundle, e.g. `import bundle::module`.\n") , :: sidex :: shape :: CaseShape :: new ("Def" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < DefRef >) ,) . with_docs ("A definition, e.g. `import bundle::module::Foo` or any wildcard\nexpansion that pulled `Foo` in.\n")]))) . with_docs ("What a name in a schema's [`imports`] table resolves to.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::ImportTarget" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bundle" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < BundleIdx >) ,) . with_docs ("Another bundle, e.g. `import other_bundle`.\n") , :: sidex :: shape :: CaseShape :: new ("Schema" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < SchemaIdx >) ,) . with_docs ("A schema in some bundle, e.g. `import bundle::module`.\n") , :: sidex :: shape :: CaseShape :: new ("Def" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < DefRef >) ,) . with_docs ("A definition, e.g. `import bundle::module::Foo` or any wildcard\nexpansion that pulled `Foo` in.\n")]))) . with_docs ("What a name in a schema's `imports` table resolves to.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] } , :: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "derive" , args : & [:: sidex :: shape :: Attr :: Path ("Copy") , :: sidex :: shape :: Attr :: Path ("PartialEq") , :: sidex :: shape :: Attr :: Path ("Eq")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for ImportTarget {
@@ -1567,7 +1560,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for ImportTarget {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1580,15 +1572,18 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Bundle(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Schema(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Def(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Bundle(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Schema(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Def(ref value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ImportTarget {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1625,7 +1620,7 @@ pub mod ir {
         #[doc = "The attributes of the definition.\n"]
         pub attrs: ::std::vec::Vec<Attr>,
         #[doc = "The parsed, schema-validated attributes, keyed by plugin id.\n"]
-        pub typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+        pub typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         #[doc = "The names of the groups the definition belongs to, sorted.\n\nIncludes the groups assigned with `#[group(...)]` and the groups of\nall definitions of the same bundle that use this definition.\n"]
         pub groups: ::std::vec::Vec<::std::string::String>,
         #[doc = "The kind of the definition.\n"]
@@ -1635,7 +1630,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for Def {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Def" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("schema" , :: sidex :: shape :: shape_of :: < SchemaIdx > ,) . with_docs ("The schema the definition belongs to.\n") , :: sidex :: shape :: FieldShape :: new ("name" , :: sidex :: shape :: shape_of :: < Ident > ,) . with_docs ("The name of the definition.\n") , :: sidex :: shape :: FieldShape :: new ("docs" , :: sidex :: shape :: shape_of :: < Docs > ,) . with_docs ("The documentation of the definition.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("vars" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < TypeVar , > > ,) . with_docs ("The type variables of the definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("attrs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Attr , > > ,) . with_docs ("The attributes of the definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("typed_attrs" , :: sidex :: shape :: shape_of :: < :: std :: collections :: HashMap < :: std :: string :: String , Value , > > ,) . with_docs ("The parsed, schema-validated attributes, keyed by plugin id.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) . json_name ("typedAttrs") , :: sidex :: shape :: FieldShape :: new ("groups" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < :: std :: string :: String , > > ,) . with_docs ("The names of the groups the definition belongs to, sorted.\n\nIncludes the groups assigned with `#[group(...)]` and the groups of\nall definitions of the same bundle that use this definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("kind" , :: sidex :: shape :: shape_of :: < DefKind > ,) . with_docs ("The kind of the definition.\n") , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("The optional span of the definition's name.\n") . optional ()]))) . with_docs ("A definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::Def" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("schema" , :: sidex :: shape :: shape_of :: < SchemaIdx > ,) . with_docs ("The schema the definition belongs to.\n") , :: sidex :: shape :: FieldShape :: new ("name" , :: sidex :: shape :: shape_of :: < Ident > ,) . with_docs ("The name of the definition.\n") , :: sidex :: shape :: FieldShape :: new ("docs" , :: sidex :: shape :: shape_of :: < Docs > ,) . with_docs ("The documentation of the definition.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("vars" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < TypeVar , > > ,) . with_docs ("The type variables of the definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("attrs" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Attr , > > ,) . with_docs ("The attributes of the definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("typed_attrs" , :: sidex :: shape :: shape_of :: < :: std :: collections :: BTreeMap < :: std :: string :: String , Value , > > ,) . with_docs ("The parsed, schema-validated attributes, keyed by plugin id.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) . json_name ("typedAttrs") , :: sidex :: shape :: FieldShape :: new ("groups" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < :: std :: string :: String , > > ,) . with_docs ("The names of the groups the definition belongs to, sorted.\n\nIncludes the groups assigned with `#[group(...)]` and the groups of\nall definitions of the same bundle that use this definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: Path ("default")]) , :: sidex :: shape :: FieldShape :: new ("kind" , :: sidex :: shape :: shape_of :: < DefKind > ,) . with_docs ("The kind of the definition.\n") , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("The optional span of the definition's name.\n") . optional ()]))) . with_docs ("A definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for Def {
@@ -1644,7 +1639,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Def {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1673,7 +1667,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Def {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1684,7 +1677,7 @@ pub mod ir {
             let mut __field_3 = ::std::option::Option::<::std::vec::Vec<TypeVar>>::None;
             let mut __field_4 = ::std::option::Option::<::std::vec::Vec<Attr>>::None;
             let mut __field_5 = ::std::option::Option::<
-                ::std::collections::HashMap<::std::string::String, Value>,
+                ::std::collections::BTreeMap<::std::string::String, Value>,
             >::None;
             let mut __field_6 =
                 ::std::option::Option::<::std::vec::Vec<::std::string::String>>::None;
@@ -1717,7 +1710,7 @@ pub mod ir {
                         )
                     }
                     5usize => {
-                        __field_5 = ::std::option::Option::Some(<::std::collections::HashMap<
+                        __field_5 = ::std::option::Option::Some(<::std::collections::BTreeMap<
                             ::std::string::String,
                             Value,
                         > as ::sidex::Decode>::decode(
@@ -1829,7 +1822,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn set_typed_attrs(
             &mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> &mut Self {
             self.typed_attrs = typed_attrs;
             self
@@ -1837,7 +1830,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn with_typed_attrs(
             mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> Self {
             self.typed_attrs = typed_attrs;
             self
@@ -1905,7 +1898,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeVar {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1918,7 +1910,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeVar {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2018,7 +2009,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for DefKind {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2033,27 +2023,26 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::TypeAlias(value) => {
+            match *self {
+                Self::TypeAlias(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::OpaqueType(value) => {
+                Self::OpaqueType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::RecordType(value) => {
+                Self::RecordType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::VariantType(value) => {
+                Self::VariantType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
-                Self::WrapperType(value) => {
+                Self::WrapperType(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for DefKind {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2117,7 +2106,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeAliasDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2130,7 +2118,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeAliasDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2194,7 +2181,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpaqueTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2206,7 +2192,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpaqueTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2267,7 +2252,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RecordTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2280,7 +2264,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RecordTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2337,7 +2320,7 @@ pub mod ir {
         #[doc = "The attributes of the field.\n"]
         pub attrs: ::std::vec::Vec<Attr>,
         #[doc = "The parsed, schema-validated attributes, keyed by plugin id.\n"]
-        pub typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+        pub typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         #[doc = "The type of the field.\n"]
         pub typ: Type,
         #[doc = "Indicates whether the field is optional.\n"]
@@ -2364,7 +2347,7 @@ pub mod ir {
                 ::sidex::shape::FieldShape::new(
                     "typed_attrs",
                     ::sidex::shape::shape_of::<
-                        ::std::collections::HashMap<::std::string::String, Value>,
+                        ::std::collections::BTreeMap<::std::string::String, Value>,
                     >,
                 )
                 .with_docs("The parsed, schema-validated attributes, keyed by plugin id.\n")
@@ -2397,7 +2380,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Field {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2424,7 +2406,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Field {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2433,7 +2414,7 @@ pub mod ir {
             let mut __field_1 = ::std::option::Option::<Docs>::None;
             let mut __field_2 = ::std::option::Option::<::std::vec::Vec<Attr>>::None;
             let mut __field_3 = ::std::option::Option::<
-                ::std::collections::HashMap<::std::string::String, Value>,
+                ::std::collections::BTreeMap<::std::string::String, Value>,
             >::None;
             let mut __field_4 = ::std::option::Option::<Type>::None;
             let mut __field_5 = ::std::option::Option::<bool>::None;
@@ -2455,7 +2436,7 @@ pub mod ir {
                         )
                     }
                     3usize => {
-                        __field_3 = ::std::option::Option::Some(<::std::collections::HashMap<
+                        __field_3 = ::std::option::Option::Some(<::std::collections::BTreeMap<
                             ::std::string::String,
                             Value,
                         > as ::sidex::Decode>::decode(
@@ -2538,7 +2519,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn set_typed_attrs(
             &mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> &mut Self {
             self.typed_attrs = typed_attrs;
             self
@@ -2546,7 +2527,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn with_typed_attrs(
             mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> Self {
             self.typed_attrs = typed_attrs;
             self
@@ -2618,7 +2599,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for VariantTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2631,7 +2611,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for VariantTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2688,7 +2667,7 @@ pub mod ir {
         #[doc = "The attributes of the variant.\n"]
         pub attrs: ::std::vec::Vec<Attr>,
         #[doc = "The parsed, schema-validated attributes, keyed by plugin id.\n"]
-        pub typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+        pub typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         #[doc = "The optional payload type of the variant.\n"]
         pub typ: ::std::option::Option<Type>,
         #[doc = "The optional span of the variant.\n"]
@@ -2713,7 +2692,7 @@ pub mod ir {
                 ::sidex::shape::FieldShape::new(
                     "typed_attrs",
                     ::sidex::shape::shape_of::<
-                        ::std::collections::HashMap<::std::string::String, Value>,
+                        ::std::collections::BTreeMap<::std::string::String, Value>,
                     >,
                 )
                 .with_docs("The parsed, schema-validated attributes, keyed by plugin id.\n")
@@ -2743,7 +2722,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Variant {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2773,7 +2751,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Variant {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2782,7 +2759,7 @@ pub mod ir {
             let mut __field_1 = ::std::option::Option::<Docs>::None;
             let mut __field_2 = ::std::option::Option::<::std::vec::Vec<Attr>>::None;
             let mut __field_3 = ::std::option::Option::<
-                ::std::collections::HashMap<::std::string::String, Value>,
+                ::std::collections::BTreeMap<::std::string::String, Value>,
             >::None;
             let mut __field_4 = ::std::option::Option::<Type>::None;
             let mut __field_5 = ::std::option::Option::<Span>::None;
@@ -2803,7 +2780,7 @@ pub mod ir {
                         )
                     }
                     3usize => {
-                        __field_3 = ::std::option::Option::Some(<::std::collections::HashMap<
+                        __field_3 = ::std::option::Option::Some(<::std::collections::BTreeMap<
                             ::std::string::String,
                             Value,
                         > as ::sidex::Decode>::decode(
@@ -2879,7 +2856,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn set_typed_attrs(
             &mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> &mut Self {
             self.typed_attrs = typed_attrs;
             self
@@ -2887,7 +2864,7 @@ pub mod ir {
         #[doc = "Sets the value of `typed_attrs`."]
         pub fn with_typed_attrs(
             mut self,
-            typed_attrs: ::std::collections::HashMap<::std::string::String, Value>,
+            typed_attrs: ::std::collections::BTreeMap<::std::string::String, Value>,
         ) -> Self {
             self.typed_attrs = typed_attrs;
             self
@@ -2945,7 +2922,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for WrapperTypeDef {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2958,7 +2934,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for WrapperTypeDef {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3033,7 +3008,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Type {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3051,7 +3025,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Type {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3108,7 +3081,7 @@ pub mod ir {
             self
         }
     }
-    #[doc = "An abstract type kind.\n\nBuilt-in types like `[T]`, `[K: V]`, and `()` are represented as\ninstantiations of `core::builtins::Sequence`, `core::builtins::Map`,\nand `core::builtins::unit`. There is no separate variant for them.\n"]
+    #[doc = "An abstract type kind.\n\nThe types `[T]` and `[K: V]` are represented as instantiations of\n`core::builtins::Sequence` and `core::builtins::Map`.\n"]
     #[derive(Clone, Debug)]
     pub enum TypeKind {
         #[doc = "A type to be determined via substitution of the respective type variable.\n"]
@@ -3118,7 +3091,7 @@ pub mod ir {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for TypeKind {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TypeKind" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("TypeVar" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TypeVarType >) ,) . with_docs ("A type to be determined via substitution of the respective type variable.\n") , :: sidex :: shape :: CaseShape :: new ("Instance" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < InstanceType >) ,) . with_docs ("An instantiation of a type defined in some schema.\n")]))) . with_docs ("An abstract type kind.\n\nBuilt-in types like `[T]`, `[K: V]`, and `()` are represented as\ninstantiations of `core::builtins::Sequence`, `core::builtins::Map`,\nand `core::builtins::unit`. There is no separate variant for them.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TypeKind" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("TypeVar" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TypeVarType >) ,) . with_docs ("A type to be determined via substitution of the respective type variable.\n") , :: sidex :: shape :: CaseShape :: new ("Instance" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < InstanceType >) ,) . with_docs ("An instantiation of a type defined in some schema.\n")]))) . with_docs ("An abstract type kind.\n\nThe types `[T]` and `[K: V]` are represented as instantiations of\n`core::builtins::Sequence` and `core::builtins::Map`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for TypeKind {
@@ -3127,7 +3100,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for TypeKind {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3139,16 +3111,17 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::TypeVar(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Instance(value) => {
+            match *self {
+                Self::TypeVar(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Instance(ref value) => {
                     ::std::option::Option::Some(::sidex::Encode::encode(value))
                 }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeKind {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3201,7 +3174,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeVarType {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3214,7 +3186,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeVarType {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3292,7 +3263,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for InstanceType {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3306,7 +3276,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for InstanceType {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3371,9 +3340,9 @@ pub mod ir {
     pub struct Span {
         #[doc = "The source.\n"]
         pub src: SourceIdx,
-        #[doc = "The start character.\n"]
+        #[doc = "The position of the first character.\n"]
         pub start: usize,
-        #[doc = "The included end character.\n"]
+        #[doc = "The position after the last character.\n"]
         pub end: usize,
     }
     #[automatically_derived]
@@ -3384,9 +3353,9 @@ pub mod ir {
                 ::sidex::shape::FieldShape::new("src", ::sidex::shape::shape_of::<SourceIdx>)
                     .with_docs("The source.\n"),
                 ::sidex::shape::FieldShape::new("start", ::sidex::shape::shape_of::<usize>)
-                    .with_docs("The start character.\n"),
+                    .with_docs("The position of the first character.\n"),
                 ::sidex::shape::FieldShape::new("end", ::sidex::shape::shape_of::<usize>)
-                    .with_docs("The included end character.\n"),
+                    .with_docs("The position after the last character.\n"),
             ])),
         )
         .with_docs("A *span* identifies a range of text in a source.\n")
@@ -3415,7 +3384,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Span {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3430,7 +3398,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Span {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3544,7 +3511,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Attr {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3562,7 +3528,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Attr {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3628,12 +3593,12 @@ pub mod ir {
         List(AttrList),
         #[doc = "An assign attribute of the form `<PATH> = <VALUE>`.\n"]
         Assign(AttrAssign),
-        #[doc = "An anonymous (positional) value used as a list argument — e.g. the\n`{ … }` body in `#[validate({ 0 <= _ <= 100 })]`. Carries the value\ndirectly, with no path. The typed-attrs parser binds these to a\ndesignated schema field (the first field whose declared type is\nthe [`core::attrs::Tokens`] marker, in source order).\n"]
+        #[doc = "An anonymous (positional) value used as a list argument — e.g. the\n`{ … }` body in `#[validate({ 0 <= _ <= 100 })]`. Carries the value\ndirectly, with no path. The typed-attrs parser binds these to a\ndesignated schema field (the first field whose declared type is\nthe `core::attrs::Tokens` marker, in source order).\n"]
         Value(AttrValue),
     }
     #[automatically_derived]
     impl ::sidex::Shaped for AttrKind {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::AttrKind" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Path" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A bare `::`-separated path, e.g. `pub`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "content" , value : :: sidex :: shape :: AttrValue :: String ("path") }] }]) . json_content ("path") , :: sidex :: shape :: CaseShape :: new ("List" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < AttrList >) ,) . with_docs ("A list attribute of the form `<PATH> ( <ARGS> )` where `<ARGS>` is a\n`,`-separated sequence of arguments.\n") , :: sidex :: shape :: CaseShape :: new ("Assign" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < AttrAssign >) ,) . with_docs ("An assign attribute of the form `<PATH> = <VALUE>`.\n") , :: sidex :: shape :: CaseShape :: new ("Value" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < AttrValue >) ,) . with_docs ("An anonymous (positional) value used as a list argument — e.g. the\n`{ … }` body in `#[validate({ 0 <= _ <= 100 })]`. Carries the value\ndirectly, with no path. The typed-attrs parser binds these to a\ndesignated schema field (the first field whose declared type is\nthe [`core::attrs::Tokens`] marker, in source order).\n")]))) . with_docs ("The kinds of attributes.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::AttrKind" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Path" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A bare `::`-separated path, e.g. `pub`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "content" , value : :: sidex :: shape :: AttrValue :: String ("path") }] }]) . json_content ("path") , :: sidex :: shape :: CaseShape :: new ("List" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < AttrList >) ,) . with_docs ("A list attribute of the form `<PATH> ( <ARGS> )` where `<ARGS>` is a\n`,`-separated sequence of arguments.\n") , :: sidex :: shape :: CaseShape :: new ("Assign" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < AttrAssign >) ,) . with_docs ("An assign attribute of the form `<PATH> = <VALUE>`.\n") , :: sidex :: shape :: CaseShape :: new ("Value" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < AttrValue >) ,) . with_docs ("An anonymous (positional) value used as a list argument — e.g. the\n`{ … }` body in `#[validate({ 0 <= _ <= 100 })]`. Carries the value\ndirectly, with no path. The typed-attrs parser binds these to a\ndesignated schema field (the first field whose declared type is\nthe `core::attrs::Tokens` marker, in source order).\n")]))) . with_docs ("The kinds of attributes.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for AttrKind {
@@ -3642,7 +3607,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for AttrKind {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3656,16 +3620,23 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Path(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::List(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Assign(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Value(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Path(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::List(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Assign(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Value(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrKind {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3724,7 +3695,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for AttrList {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3738,7 +3708,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrList {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3833,7 +3802,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for AttrAssign {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3847,7 +3815,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrAssign {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3923,12 +3890,12 @@ pub mod ir {
         String(::std::string::String),
         #[doc = "A `::`-separated path.\n"]
         Path(::std::string::String),
-        #[doc = "A `{ … }`-form value carrying source verbatim.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n"]
+        #[doc = "A `{ … }`-form value carrying tokens as text.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n"]
         Tokens(TokensValue),
     }
     #[automatically_derived]
     impl ::sidex::Shaped for AttrValue {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::AttrValue" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bool" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < bool >) ,) . with_docs ("A boolean value.\n") , :: sidex :: shape :: CaseShape :: new ("Number" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A numeric value (kept as a string to avoid lossy conversion).\n") , :: sidex :: shape :: CaseShape :: new ("String" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A string value.\n") , :: sidex :: shape :: CaseShape :: new ("Path" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A `::`-separated path.\n") , :: sidex :: shape :: CaseShape :: new ("Tokens" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TokensValue >) ,) . with_docs ("A `{ … }`-form value carrying source verbatim.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n")]))) . with_docs ("The value of an assign attribute.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::AttrValue" , :: sidex :: shape :: ShapeKind :: Variant (:: sidex :: shape :: VariantShape :: new (& [:: sidex :: shape :: CaseShape :: new ("Bool" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < bool >) ,) . with_docs ("A boolean value.\n") , :: sidex :: shape :: CaseShape :: new ("Number" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A numeric value (kept as a string to avoid lossy conversion).\n") , :: sidex :: shape :: CaseShape :: new ("String" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A string value.\n") , :: sidex :: shape :: CaseShape :: new ("Path" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < :: std :: string :: String >) ,) . with_docs ("A `::`-separated path.\n") , :: sidex :: shape :: CaseShape :: new ("Tokens" , :: std :: option :: Option :: Some (:: sidex :: shape :: shape_of :: < TokensValue >) ,) . with_docs ("A `{ … }`-form value carrying tokens as text.\n\nPlugins that opt into this form (via a typed-attrs schema field of\ntype `core::attrs::Tokens`) capture the source text and parse it\nwith their own grammar — e.g. the validation extension's predicate\nexpressions.\n")]))) . with_docs ("The value of an assign attribute.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "tagged" , value : :: sidex :: shape :: AttrValue :: Path ("internally") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for AttrValue {
@@ -3937,7 +3904,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for AttrValue {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -3952,17 +3918,26 @@ pub mod ir {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Bool(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Number(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::String(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Path(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Tokens(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Bool(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Number(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::String(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Path(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Tokens(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for AttrValue {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -3992,18 +3967,18 @@ pub mod ir {
             out.ok_or_else(|| ::sidex::DecodeError::new("missing case"))
         }
     }
-    #[doc = "A `{ … }`-form attribute value.\n\nCarries the verbatim source text between the `{` and `}` (both excluded)\nalong with the span covering that text. Plugin codegens parse the text\nwith their own grammar.\n"]
+    #[doc = "A `{ … }`-form attribute value.\n\nCarries the text of the tokens between the `{` and `}` (both excluded)\nalong with the span covering those tokens. Plugin codegens parse the text\nwith their own grammar.\n"]
     #[derive(Clone, Debug)]
     #[non_exhaustive]
     pub struct TokensValue {
-        #[doc = "Verbatim source between the surrounding `{` and `}`, both excluded.\n"]
+        #[doc = "The tokens between the surrounding `{` and `}`, both excluded.\n"]
         pub text: ::std::string::String,
-        #[doc = "Span of [`text`] within the originating source.\n"]
+        #[doc = "Span of `text` within the originating source.\n"]
         pub span: ::std::option::Option<Span>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for TokensValue {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TokensValue" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("text" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("Verbatim source between the surrounding `{` and `}`, both excluded.\n") , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("Span of [`text`] within the originating source.\n") . optional ()]))) . with_docs ("A `{ … }`-form attribute value.\n\nCarries the verbatim source text between the `{` and `}` (both excluded)\nalong with the span covering that text. Plugin codegens parse the text\nwith their own grammar.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::meta::ir::TokensValue" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("text" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The tokens between the surrounding `{` and `}`, both excluded.\n") , :: sidex :: shape :: FieldShape :: new ("span" , :: sidex :: shape :: shape_of :: < Span > ,) . with_docs ("Span of `text` within the originating source.\n") . optional ()]))) . with_docs ("A `{ … }`-form attribute value.\n\nCarries the text of the tokens between the `{` and `}` (both excluded)\nalong with the span covering those tokens. Plugin codegens parse the text\nwith their own grammar.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Path ("non_exhaustive")] }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for TokensValue {
@@ -4012,7 +3987,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TokensValue {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -4030,7 +4004,6 @@ pub mod ir {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TokensValue {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

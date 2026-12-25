@@ -20,7 +20,7 @@ impl Shaped for serde_json::Value {
 
 impl Encode for serde_json::Value {
     fn encode(&self) -> View<'_> {
-        View::Json(Cow::Owned(JsonValue::from(self.clone())))
+        View::Json(Cow::Owned(JsonValue::from(self)))
     }
 }
 
@@ -70,9 +70,15 @@ impl From<&JsonValue> for serde_json::Value {
 /// Converts the value like the JSON format reads it.
 impl From<serde_json::Value> for JsonValue {
     fn from(value: serde_json::Value) -> Self {
+        Self::from(&value)
+    }
+}
+
+impl From<&serde_json::Value> for JsonValue {
+    fn from(value: &serde_json::Value) -> Self {
         match value {
             serde_json::Value::Null => JsonValue::Null,
-            serde_json::Value::Bool(value) => JsonValue::Bool(value),
+            serde_json::Value::Bool(value) => JsonValue::Bool(*value),
             serde_json::Value::Number(number) => {
                 if let Some(value) = number.as_u64() {
                     JsonValue::from(value)
@@ -86,15 +92,15 @@ impl From<serde_json::Value> for JsonValue {
                         .map_or_else(|| JsonValue::from(number.to_string()), JsonValue::Number)
                 }
             }
-            serde_json::Value::String(value) => JsonValue::String(value.into()),
+            serde_json::Value::String(value) => JsonValue::String(value.as_str().into()),
             serde_json::Value::Array(items) => {
-                JsonValue::Seq(items.into_iter().map(JsonValue::from).collect())
+                JsonValue::Seq(items.iter().map(JsonValue::from).collect())
             }
             serde_json::Value::Object(entries) => {
                 JsonValue::Map(
                     entries
-                        .into_iter()
-                        .map(|(key, value)| (Str::from(key), JsonValue::from(value)))
+                        .iter()
+                        .map(|(key, value)| (Str::from(key.as_str()), JsonValue::from(value)))
                         .collect::<Map<_, _>>(),
                 )
             }

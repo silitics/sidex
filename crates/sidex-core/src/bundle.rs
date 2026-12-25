@@ -1,6 +1,17 @@
-//! Various helper functions for dealing with bundles.
+//! Bundles in the filesystem.
+//!
+//! A bundle is a directory with a [manifest](Manifest) and a directory of schemas:
+//!
+//! ```text
+//! <bundle>/
+//!     sidex.toml
+//!     schemas/
+//!         <schema>.sidex
+//! ```
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -9,149 +20,176 @@ use serde::Serialize;
 use sidex_ir as ir;
 use thiserror::Error;
 
+/// The name of the manifest file.
 pub const MANIFEST_NAME: &str = "sidex.toml";
+/// The name of the directory with the schemas.
 pub const SCHEMAS_DIR: &str = "schemas";
-pub const SCHEMA_EXTENSION: &str = ".sidex";
+/// The extension of schema files.
+const SCHEMA_EXTENSION: &str = "sidex";
 
-/// A model manifest.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+/// The manifest of a bundle.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Manifest {
-    /// Metadata of the schema.
+    /// The metadata of the bundle.
     #[serde(rename = "bundle", with = "sidex::serde")]
     pub metadata: ir::Metadata,
-    /// Dependencies of the schema.
-    #[serde(default)]
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    dependencies: HashMap<String, Dependency>,
-    /// Groups declared by the bundle, keyed by name.
-    #[serde(default, with = "sidex::serde")]
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    pub groups: HashMap<String, ir::Group>,
-    /// Generator-specific configurations.
-    #[serde(default)]
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    pub backend: HashMap<String, serde_json::Value>,
+    /// The bundles that the schemas can import from, keyed by the name to import from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, Dependency>,
+    /// The groups that the bundle declares, keyed by name.
+    #[serde(
+        default,
+        with = "sidex::serde",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub groups: BTreeMap<String, ir::Group>,
+    /// The configurations of the generators, keyed by backend.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub backend: BTreeMap<String, serde_json::Value>,
 }
 
 impl Manifest {
-    /// Create a new manifest with the provided metadata.
+    /// Creates a manifest without dependencies, groups, and configurations.
     pub fn new(metadata: ir::Metadata) -> Self {
         Self {
             metadata,
-            dependencies: Default::default(),
-            groups: Default::default(),
-            backend: Default::default(),
+            dependencies: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            backend: BTreeMap::new(),
         }
     }
 
-    /// The dependencies of the schema.
-    pub fn dependencies(&self) -> impl Iterator<Item = (&str, &Dependency)> {
-        self.dependencies
-            .iter()
-            .map(|(name, dependency)| (name.as_str(), dependency))
-    }
-
-    /// Extract generator-specific configurations.
-    ///
-    /// Returns the default configuration in case no configuration has been specified.
-    pub fn get_generator_config<C: Default + for<'de> Deserialize<'de>>(
-        &self,
-        key: &str,
-    ) -> Result<C, ConfigParseError> {
-        self.backend.get(key).map_or_else(
-            || Ok(C::default()),
-            |value| serde_json::from_value(value.clone()).map_err(ConfigParseError),
-        )
+    /// Loads the manifest of the bundle in the directory `bundle_path`.
+    pub fn load(bundle_path: &Path) -> Result<Self, LoadError> {
+        let path = bundle_path.join(MANIFEST_NAME);
+        let text = read_to_string(&path)?;
+        toml::from_str(&text).map_err(|source| LoadError::Manifest { path, source })
     }
 }
 
-/// Error parsing a generator-specific configuration.
-#[derive(Error, Debug)]
-#[error("Error parsing generator-specific configuration.")]
-pub struct ConfigParseError(#[source] serde_json::Error);
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
+/// A dependency of a bundle.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Dependency {
+    /// The path of the bundle relative to the bundle with the dependency.
     pub path: PathBuf,
 }
 
-#[derive(Debug, Clone)]
-pub struct BundleSource {
-    pub manifest: Manifest,
-    pub schemas: HashMap<String, ir::SourceIdx>,
-    pub path: Option<PathBuf>,
+/// Error when loading a bundle.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum LoadError {
+    /// A file or directory cannot be read.
+    #[error("cannot read `{}`", path.display())]
+    Read {
+        /// The file or directory.
+        path: PathBuf,
+        /// The reason.
+        source: io::Error,
+    },
+    /// A manifest is invalid.
+    #[error("invalid manifest `{}`", path.display())]
+    Manifest {
+        /// The manifest.
+        path: PathBuf,
+        /// The reason.
+        source: toml::de::Error,
+    },
+    /// The name of a bundle or schema is not an identifier, so nothing can import it.
+    #[error("the name `{name}` of `{}` is not an identifier", path.display())]
+    InvalidName {
+        /// The name.
+        name: String,
+        /// The bundle or schema.
+        path: PathBuf,
+    },
+    /// Two bundles have the same name.
+    #[error(
+        "the bundles `{}` and `{}` have the same name `{name}`",
+        path.display(),
+        other_path.display()
+    )]
+    DuplicateName {
+        /// The name.
+        name: String,
+        /// The bundle that was loaded last.
+        path: PathBuf,
+        /// The bundle that was loaded first.
+        other_path: PathBuf,
+    },
+    /// A dependency has the name of a bundle that is part of the compiler.
+    #[error("the dependency `{name}` of `{}` has a reserved name", path.display())]
+    ReservedDependency {
+        /// The name in the manifest.
+        name: String,
+        /// The bundle with the dependency.
+        path: PathBuf,
+    },
+    /// A bundle has the name of a bundle that is part of the compiler.
+    #[error("the bundle `{}` has the reserved name `{name}`", path.display())]
+    ReservedName {
+        /// The name.
+        name: String,
+        /// The bundle.
+        path: PathBuf,
+    },
 }
 
-/// Tries to locate a bundle in the given path and its parents.
-///
-/// Returns [`None`] in case a bundle cannot be located.
-///
-/// Otherwise, the path to the bundle is returned.
-pub fn try_locate_bundle(path: &Path) -> std::io::Result<Option<PathBuf>> {
-    let canonical = std::fs::canonicalize(path)?;
-    let mut current = Some(canonical.as_path());
-    while let Some(path) = current {
-        if path.join(MANIFEST_NAME).is_file() {
-            return Ok(Some(path.to_owned()));
+/// Finds the bundle that contains `path`, which is `path` itself or one of its parents.
+pub fn locate_bundle(path: &Path) -> Result<Option<PathBuf>, LoadError> {
+    let path = canonicalize(path)?;
+    let bundle_path = path
+        .ancestors()
+        .find(|ancestor| ancestor.join(MANIFEST_NAME).is_file());
+    Ok(bundle_path.map(Path::to_owned))
+}
+
+/// Returns the sorted paths of the schemas of the bundle in the directory `bundle_path`.
+pub fn schema_paths(bundle_path: &Path) -> Result<Vec<PathBuf>, LoadError> {
+    let dir = bundle_path.join(SCHEMAS_DIR);
+    let paths = fs::read_dir(&dir).and_then(|entries| {
+        let mut paths = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == SCHEMA_EXTENSION) && path.is_file() {
+                paths.push(path);
+            }
         }
-        current = path.parent();
+        // The order of directory entries depends on the filesystem.
+        paths.sort_by(|a: &PathBuf, b| a.file_stem().cmp(&b.file_stem()));
+        Ok(paths)
+    });
+    paths.map_err(|source| LoadError::Read { path: dir, source })
+}
+
+/// Checks the name of the bundle or schema at `path`.
+pub(crate) fn check_name(name: &str, path: &Path) -> Result<(), LoadError> {
+    if sidex_syntax::is_identifier(name) {
+        return Ok(());
     }
-    Ok(None)
+    Err(LoadError::InvalidName {
+        name: name.to_owned(),
+        path: path.to_owned(),
+    })
 }
 
-/// Error parsing a Sidex manifest.
-#[derive(Error, Debug)]
-#[error("Error parsing Sidex manifest.")]
-pub struct ManifestParseError {
-    #[source]
-    source: toml::de::Error,
+pub(crate) fn canonicalize(path: &Path) -> Result<PathBuf, LoadError> {
+    path.canonicalize().map_err(|source| {
+        LoadError::Read {
+            path: path.to_owned(),
+            source,
+        }
+    })
 }
 
-/// Tries to parse a manifest from the provided string.
-pub fn try_parse_manifest(src: &str) -> Result<Manifest, ManifestParseError> {
-    toml::from_str(src).map_err(|source| ManifestParseError { source })
-}
-
-/// Error loading a Sidex manifest.
-#[derive(Error, Debug)]
-pub enum ManifestLoadError {
-    /// Error communicating with the filesystem.
-    #[error("Error communicating with the filesystem.")]
-    Io(#[from] std::io::Error),
-    /// Error parsing the manifest file.
-    #[error("Error parsing the manifest file.")]
-    Parse(#[from] ManifestParseError),
-}
-
-/// Tries to load a manifest from the provided path.
-pub fn try_load_manifest(bundle_path: &Path) -> Result<Manifest, ManifestLoadError> {
-    Ok(try_parse_manifest(&std::fs::read_to_string(
-        bundle_path.join(MANIFEST_NAME),
-    )?)?)
-}
-
-/// Iterator over the schemas based on the provided manifest path.
-pub fn iter_schemas(
-    bundle_path: &Path,
-) -> std::io::Result<impl Iterator<Item = Result<PathBuf, std::io::Error>>> {
-    let schemas_dir = bundle_path.join(SCHEMAS_DIR);
-    let dir = std::fs::read_dir(&schemas_dir)?;
-    Ok(dir.into_iter().filter_map(|entry| {
-        entry
-            .and_then(|entry| {
-                let file_type = entry.file_type()?;
-                let file_name = entry.file_name();
-                Ok(
-                    if file_type.is_file()
-                        && file_name.to_string_lossy().ends_with(SCHEMA_EXTENSION)
-                    {
-                        Some(entry.path())
-                    } else {
-                        None
-                    },
-                )
-            })
-            .transpose()
-    }))
+pub(crate) fn read_to_string(path: &Path) -> Result<String, LoadError> {
+    fs::read_to_string(path).map_err(|source| {
+        LoadError::Read {
+            path: path.to_owned(),
+            source,
+        }
+    })
 }

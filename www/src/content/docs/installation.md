@@ -52,8 +52,8 @@ Prebuilt packages support Linux and macOS on x64 and ARM64. Keep npm's optional 
 Use one version across developer machines and CI so generated output stays reproducible:
 
 ```sh
-npx sidex-cli@0.2.8 check
-uvx --from sidex-cli==0.2.8 sidex check
+npx sidex-cli@0.6.2 check
+uvx --from sidex-cli==0.6.2 sidex check
 ```
 
 The version above illustrates pinning. Choose a release that supports the features your schemas use. These docs follow the main branch and may include features added after a release.

@@ -1,15 +1,13 @@
 /**
  * Runtime for Sidex's validation extension.
  *
- * The TypeScript codegen emits calls into this module for each
+ * The TypeScript generator emits calls of this module for each
  * `#[validate(...)]` rule on a generated type. A validator returns a
- * {@link ValidationReport} of zero or more {@link ValidationError}s rather
- * than throwing — multiple errors per call surface every problem at once,
- * which is what UI forms want.
+ * {@link ValidationReport} with all {@link ValidationError}s instead of
+ * throwing, so that forms can show every problem at once.
  *
- * The shape of {@link ValidationError}, the codes, the paths, and the
- * default messages mirror `sidex::validation` in Rust. A code/path tuple from
- * a TypeScript driver and a Rust driver are byte-for-byte comparable.
+ * The codes, the paths, and the default messages are the same as those of the
+ * module `sidex::validation` in Rust.
  */
 
 // ---- Path -----------------------------------------------------------------
@@ -116,7 +114,7 @@ export class ValidationReport {
     this._errors.push(error)
   }
 
-  /** Drain `other`'s errors into this report. */
+  /** Adds the errors of `other` to this report. */
   merge(other: { readonly errors: readonly ValidationError[] }): void {
     for (const e of other.errors) this._errors.push(e)
   }
@@ -178,12 +176,13 @@ function reportOne(
  * Converts the JSON representation of a number into a comparable value.
  *
  * 64-bit integers beyond `Number.MAX_SAFE_INTEGER` are decimal strings and
- * become `bigint`s, so comparisons stay exact. Non-finite floats are the strings `"NaN"`, `"+Infinity"`, and
- * `"-Infinity"`, or `"Infinity"`. Other values are returned unchanged.
+ * become `bigint`s, so comparisons stay exact. Non-finite floats are the
+ * strings `"NaN"`, `"Infinity"`, `"+Infinity"`, and `"-Infinity"`. Other values
+ * are returned unchanged.
  */
 export function numeric(value: unknown): unknown {
   if (typeof value !== "string") return value
-  if (/^-?[0-9]+$/.test(value)) return BigInt(value)
+  if (/^[+-]?[0-9]+$/.test(value)) return BigInt(value)
   switch (value) {
     case "NaN":
       return NaN
@@ -208,13 +207,8 @@ function equal(a: unknown, b: unknown): boolean {
 
 // ---- Comparison helpers ---------------------------------------------------
 //
-// Each helper has the same signature shape as the Rust runtime:
-//
-//     fn min_inclusive<T>(value: T, bound: T, code, message, path);
-//
-// The bound is provided by the codegen as a literal of the same type as
-// the value (numbers stay numbers; counts come back from `charCount` /
-// `byteCount` / `itemCount` / `entryCount` as `number`).
+// Generated code passes the bound as a literal. The value is a number, or a size
+// from `charCount`, `byteCount`, `itemCount`, or `entryCount`.
 
 export function minInclusive<T>(
   value: T,
@@ -285,30 +279,59 @@ export type CmpOp = "<" | "<=" | "==" | "!=" | ">=" | ">"
 
 /**
  * Checks a chained comparison, which holds if each comparison of adjacent
- * operands holds.
+ * operands holds. The chain ends at the first operand that is absent.
  */
 export function holds(
   operands: readonly unknown[],
   ops: readonly CmpOp[],
 ): boolean {
-  return ops.every((op, i) => {
-    const a = operands[i] as any
-    const b = operands[i + 1] as any
-    switch (op) {
-      case "<":
-        return a < b
-      case "<=":
-        return a <= b
-      case "==":
-        return equal(a, b)
-      case "!=":
-        return !equal(a, b)
-      case ">=":
-        return a >= b
-      case ">":
-        return a > b
-    }
-  })
+  const end = operands.findIndex((operand) => operand == null)
+  const present = end === -1 ? ops : ops.slice(0, Math.max(end - 1, 0))
+  return present.every((op, i) => compare(operands[i], op, operands[i + 1]))
+}
+
+function compare(a: any, op: CmpOp, b: any): boolean {
+  if (typeof a === "string" && typeof b === "string") {
+    ;[a, b] = [codePointOrder(a, b), 0]
+  }
+  switch (op) {
+    case "<":
+      return a < b
+    case "<=":
+      return a <= b
+    case "==":
+      return equal(a, b)
+    case "!=":
+      return !equal(a, b)
+    case ">=":
+      return a >= b
+    case ">":
+      return a > b
+  }
+}
+
+/**
+ * Orders strings by code point like Rust and returns a number whose sign indicates the
+ * result.
+ *
+ * JavaScript orders UTF-16 code units, so that characters beyond the basic plane come
+ * before some characters within it.
+ */
+function codePointOrder(a: string, b: string): number {
+  let index = 0
+  while (index < a.length && a[index] === b[index]) {
+    index++
+  }
+  return order(a, index) - order(b, index)
+}
+
+/** The order of the code unit at `index`, with surrogates after all others. */
+function order(text: string, index: number): number {
+  if (index === text.length) {
+    return -1
+  }
+  const unit = text.charCodeAt(index)
+  return unit >= 0xd800 && unit <= 0xdfff ? unit + 0x10000 : unit
 }
 
 /** Reports a violation with the given code unless the rule holds. */
@@ -324,23 +347,19 @@ export function check(
 // ---- Accessors ------------------------------------------------------------
 
 /**
- * Length of a string in Unicode code points. Pinned across targets — the
- * Rust runtime uses `chars().count()`, this uses spread iteration which
- * gives the same answer (one code point per surrogate pair, not two
- * UTF-16 units like JavaScript's native `String.length`).
+ * Length of a string in Unicode code points. In contrast, `String.length`
+ * counts UTF-16 code units.
  */
 export function charCount(s: string): number {
   let n = 0
-  // Spread iteration walks code points (`for…of` does the same).
   for (const _ of s) n++
   return n
 }
 
-/** Length of a string in UTF-8 bytes. */
-export function byteCount(s: string): number {
-  // `TextEncoder` is available in browsers and Node since v11. Avoids
-  // pulling in `Buffer` (Node-only).
-  return new TextEncoder().encode(s).length
+/** Number of bytes that a value of the type `bytes` encodes in Base64. */
+export function byteCount(base64: string): number {
+  const digits = base64.replace(/=+$/, "").length
+  return Math.floor((digits * 3) / 4)
 }
 
 /** Number of elements in a sequence. */
@@ -357,11 +376,11 @@ export function entryCount(map: Record<string, unknown>): number {
 
 const REGEX_CACHE = new Map<string, RegExp>()
 
-/** Cache lookup keyed on pattern source. Codegen emits the source string. */
+/** Compiles a pattern, which matches code points instead of UTF-16 code units. */
 function compiledRegex(pattern: string): RegExp {
   let r = REGEX_CACHE.get(pattern)
   if (r === undefined) {
-    r = new RegExp(pattern)
+    r = new RegExp(pattern, "u")
     REGEX_CACHE.set(pattern, r)
   }
   return r

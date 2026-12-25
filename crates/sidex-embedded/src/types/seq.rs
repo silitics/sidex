@@ -1,6 +1,7 @@
 //! The sequence type.
 
 use core::fmt;
+use core::iter::FusedIterator;
 
 use crate::Decode;
 use crate::Encode;
@@ -68,7 +69,7 @@ impl<'a, T: Decode<'a> + Clone> Seq<'a, T> {
         Iter {
             repr: match self.repr {
                 Repr::Json { text, len } => {
-                    let mut reader = Reader::trusted(text);
+                    let mut reader = Reader::decoded(text);
                     let array = reader.array().expect("decoded sequences are arrays");
                     IterRepr::Json {
                         reader,
@@ -144,11 +145,7 @@ impl<'a, T: Decode<'a>> Decode<'a> for Seq<'a, T> {
         let mut array = reader.array()?;
         let mut len = 0;
         while array.next(reader)? {
-            if reader.is_trusted() {
-                reader.skip()?;
-            } else {
-                T::decode(reader)?;
-            }
+            T::decode(reader)?;
             len += 1;
         }
         Ok(Self {
@@ -194,11 +191,9 @@ impl<'a, T: Decode<'a> + Clone> Iterator for Iter<'a, T> {
                 array,
                 remaining,
             } => {
-                let more = array.next(reader).expect("decoded sequences are arrays");
-                if !more {
-                    return None;
-                }
-                *remaining -= 1;
+                *remaining = remaining.checked_sub(1)?;
+                let has_item = array.next(reader).expect("decoded sequences are arrays");
+                assert!(has_item, "decoded sequences keep their length");
                 Some(T::decode(reader).expect("items of decoded sequences decode again"))
             }
             IterRepr::Slice(items) => items.next().cloned(),
@@ -215,3 +210,5 @@ impl<'a, T: Decode<'a> + Clone> Iterator for Iter<'a, T> {
 }
 
 impl<'a, T: Decode<'a> + Clone> ExactSizeIterator for Iter<'a, T> {}
+
+impl<'a, T: Decode<'a> + Clone> FusedIterator for Iter<'a, T> {}

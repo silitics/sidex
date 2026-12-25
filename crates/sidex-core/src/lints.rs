@@ -1,196 +1,123 @@
-//! Lints over parsed schemas.
-//!
-//! Lints surface as [`sidex_diagnostics::Diagnostic`]s emitted into the
-//! active diagnostic context. They are non-fatal — typically `Warning`
-//! severity — and do not stop further compilation.
+//! Lints for schemas.
 
-use std::collections::HashMap;
 use std::collections::HashSet;
 
 use sidex_diagnostics::Diagnostic;
-use sidex_diagnostics::Label;
 use sidex_ir as ir;
 use sidex_syntax::ast;
 
-use crate::transformer::ParsedSchema;
-use crate::transformer::Transformer;
+use crate::program::Program;
+use crate::program::Schema;
 
-/// A single unused-import finding.
-#[derive(Debug, Clone)]
+/// An import of a name that its schema does not use.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct UnusedImport {
-    /// The name of the schema that contains the unused import. Schema names
-    /// are unique within a bundle, so this is sufficient to identify the
-    /// schema for fix-up purposes.
-    pub schema: String,
-    /// The imported name (last segment of the path).
+    /// The schema.
+    pub schema: ir::SchemaIdx,
+    /// The name.
     pub name: String,
-    /// Span of the imported name in the source.
+    /// The full path, such as `::bundle::schema::Name`.
+    pub path: String,
+    /// The span of the name.
     pub span: ir::Span,
-    /// The full rendered import path — matches what the formatter would
-    /// emit. Used by `sidex check --fix` to filter the import out.
-    pub rendered_path: String,
 }
 
-/// Collect all unused-import findings for `bundle` without emitting them.
-pub fn collect_unused_imports(
-    transformer: &Transformer,
-    bundle: ir::BundleIdx,
-) -> Vec<UnusedImport> {
-    let mut out = Vec::new();
-    for schema in transformer.iter_user_schemas(bundle) {
-        collect_for_schema(schema, &mut out);
-    }
-    out
-}
-
-/// Emit `unused-import` warnings for every schema in `bundle`.
-pub fn lint_unused_imports(transformer: &Transformer, bundle: ir::BundleIdx) {
-    for finding in collect_unused_imports(transformer, bundle) {
-        Diagnostic::warning(format!("Unused import `{}`.", finding.name))
-            .with_span(Some(finding.span.clone()))
-            .with_label(Label::new(finding.span, "unused import"))
+impl UnusedImport {
+    /// Reports the import as a warning.
+    pub fn report(&self) {
+        Diagnostic::warning(format!("Unused import `{}`.", self.name))
+            .with_labeled_span(Some(self.span.clone()), "unused import")
             .with_help("Remove the import or run `sidex check --fix`.")
             .emit();
     }
 }
 
-/// Group findings by schema. The returned map keys are schema indices and
-/// the values are the rendered import paths of every unused import in that
-/// schema — exactly what [`sidex_fmt::FormatOptions::excluded_imports`]
-/// consumes.
-pub fn unused_imports_by_schema(findings: &[UnusedImport]) -> HashMap<String, HashSet<String>> {
-    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
-    for f in findings {
-        out.entry(f.schema.clone())
-            .or_default()
-            .insert(f.rendered_path.clone());
-    }
-    out
-}
-
-fn collect_for_schema(schema: &ParsedSchema, out: &mut Vec<UnusedImport>) {
-    let mut imported: Vec<(&ast::Identifier, String)> = Vec::new();
-    for import in schema.imports() {
-        walk_import_leaves(&import.tree, "", &mut |last, full_path| {
-            imported.push((last, full_path));
-        });
-    }
-    if imported.is_empty() {
-        return;
-    }
-
-    let mut referenced: HashSet<String> = HashSet::new();
-    for def in schema.defs() {
-        let var_names: HashSet<&str> = def.vars.iter().map(|v| v.name.as_str()).collect();
-        let mut paths: Vec<&ast::Path> = Vec::new();
-        collect_paths_in_def(def, &mut paths);
-        for p in paths {
-            if p.is_absolute || p.segments.is_empty() {
-                continue;
-            }
-            let head = p.segments[0].as_str();
-            if p.segments.len() == 1 && var_names.contains(head) {
-                continue;
-            }
-            referenced.insert(head.to_owned());
-        }
-    }
-
-    for (ident, rendered_path) in imported {
-        if !referenced.contains(ident.as_str()) {
-            out.push(UnusedImport {
-                schema: schema.name().to_owned(),
-                name: ident.as_str().to_owned(),
-                span: ident.span().clone(),
-                rendered_path,
-            });
-        }
-    }
-}
-
-/// Walk an import tree, invoking `visit` once per leaf path with the leaf's
-/// last identifier and the full rendered path string.
-fn walk_import_leaves<'a, F: FnMut(&'a ast::Identifier, String)>(
-    tree: &'a ast::ImportTree,
-    prefix: &str,
-    visit: &mut F,
-) {
-    match tree {
-        ast::ImportTree::Path(p) => {
-            let local = render_path_text(p);
-            let full = compose(prefix, &local);
-            if let Some(last) = p.segments.last() {
-                visit(last, full);
-            }
-        }
-        ast::ImportTree::Wildcard => {}
-        ast::ImportTree::Group { path, trees } => {
-            let local = render_path_text(path);
-            let new_prefix = compose(prefix, &local);
-            for t in trees {
-                walk_import_leaves(t, &new_prefix, visit);
+/// Finds the unused imports of `bundle` in the order of the sources.
+///
+/// Imports with `*` are never unused. A name in an attribute counts as a use because
+/// attributes can refer to types.
+pub fn unused_imports(program: &Program, bundle: ir::BundleIdx) -> Vec<UnusedImport> {
+    let mut unused = Vec::new();
+    for &idx in program[bundle].schemas.values() {
+        let schema = &program[idx];
+        let used_names = used_names(program, schema);
+        for path in schema.imports.iter().flat_map(ast::Import::paths) {
+            if let Some(name) = path.segments.last()
+                && !path.is_wildcard
+                && !used_names.contains(name.as_str())
+            {
+                unused.push(UnusedImport {
+                    schema: idx,
+                    name: name.to_string(),
+                    path: path.to_string(),
+                    span: name.span.clone(),
+                });
             }
         }
     }
+    unused
 }
 
-fn render_path_text(p: &ast::Path) -> String {
-    let mut s = String::new();
-    if p.is_absolute {
-        s.push_str("::");
+/// The names that `schema` uses without the names of type variables.
+fn used_names<'p>(program: &'p Program, schema: &'p Schema) -> HashSet<&'p str> {
+    let mut names = HashSet::new();
+    for attr in &schema.attrs {
+        visit_attr_paths(attr, &mut |path| names.extend(first_name(path)));
     }
-    for (i, seg) in p.segments.iter().enumerate() {
-        if i > 0 {
-            s.push_str("::");
-        }
-        s.push_str(seg.as_str());
-    }
-    s
-}
-
-fn compose(prefix: &str, local: &str) -> String {
-    if prefix.is_empty() {
-        local.to_owned()
-    } else if local.is_empty() {
-        prefix.to_owned()
-    } else {
-        format!("{}::{}", prefix, local)
-    }
-}
-
-fn collect_paths_in_def<'a>(def: &'a ast::Def, out: &mut Vec<&'a ast::Path>) {
-    match &def.kind {
-        ast::DefKind::Alias(a) => collect_paths_in_type(&a.aliased, out),
-        ast::DefKind::OpaqueType(_) => {}
-        ast::DefKind::RecordType(r) => {
-            for field in &r.fields {
-                collect_paths_in_type(&field.typ, out);
+    for &def in &schema.defs {
+        let def = &program.def(def).ast;
+        let mut visit_type = |path: &'p ast::Path| {
+            if let Some(name) = first_name(path)
+                && !(path.segments.len() == 1 && def.vars.iter().any(|var| var.as_str() == name))
+            {
+                names.insert(name);
             }
-        }
-        ast::DefKind::VariantType(v) => {
-            for variant in &v.variants {
-                if let Some(t) = &variant.typ {
-                    collect_paths_in_type(t, out);
+        };
+        let mut attrs = def.attrs.iter().collect::<Vec<_>>();
+        match &def.kind {
+            ast::DefKind::Alias(typ) | ast::DefKind::Wrapper(typ) => {
+                typ.visit_paths(&mut visit_type);
+            }
+            ast::DefKind::Opaque => {}
+            ast::DefKind::Record(fields) => {
+                for field in fields {
+                    field.typ.visit_paths(&mut visit_type);
+                    attrs.extend(&field.attrs);
+                }
+            }
+            ast::DefKind::Variant(cases) => {
+                for case in cases {
+                    attrs.extend(&case.attrs);
+                    if let Some(typ) = &case.typ {
+                        typ.visit_paths(&mut visit_type);
+                    }
                 }
             }
         }
-        ast::DefKind::WrapperType(w) => collect_paths_in_type(&w.wrapped, out),
+        for attr in attrs {
+            visit_attr_paths(attr, &mut |path| names.extend(first_name(path)));
+        }
     }
+    names
 }
 
-fn collect_paths_in_type<'a>(typ: &'a ast::TypeExpr, out: &mut Vec<&'a ast::Path>) {
-    match typ {
-        ast::TypeExpr::Instance(i) => {
-            out.push(&i.path);
-            for sub in &i.subst {
-                collect_paths_in_type(sub, out);
+/// The first segment of a path unless the path is absolute.
+fn first_name(path: &ast::Path) -> Option<&str> {
+    let first = path.segments.first().filter(|_| !path.is_absolute)?;
+    Some(first.as_str())
+}
+
+/// Calls `visit` with the paths that are values of `attr`.
+fn visit_attr_paths<'t>(attr: &'t ast::Attr, visit: &mut impl FnMut(&'t ast::Path)) {
+    match &attr.kind {
+        ast::AttrKind::Path(path) => visit(path),
+        ast::AttrKind::List { args, .. } => {
+            for arg in args {
+                visit_attr_paths(arg, visit);
             }
         }
-        ast::TypeExpr::Sequence(s) => collect_paths_in_type(&s.element, out),
-        ast::TypeExpr::Map(m) => {
-            collect_paths_in_type(&m.key, out);
-            collect_paths_in_type(&m.value, out);
-        }
-        ast::TypeExpr::Missing => {}
+        ast::AttrKind::Assign { value, .. } => visit_attr_paths(value, visit),
+        ast::AttrKind::Tokens(_) => {}
     }
 }

@@ -1,0 +1,7 @@
+---
+source: crates/sidex-fmt/tests/format.rs
+expression: "format_with(\"\n// First comment.\nimport a::B // Second comment.\nimport a::{C, D}\n\",\n&options,)"
+---
+// First comment.
+// Second comment.
+import a::C

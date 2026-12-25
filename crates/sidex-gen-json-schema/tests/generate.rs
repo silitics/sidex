@@ -1,41 +1,20 @@
 //! Tests for the generated JSON Schemas.
 
-use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use sidex::Shaped;
 use sidex::formats::json;
-use sidex_core::transformer::Transformer;
-use sidex_gen::Generator;
 use sidex_gen_json_schema::JsonSchemaGenerator;
 
 /// Generates the schemas of the fixture bundle and returns the definitions.
 fn generate() -> &'static serde_json::Value {
     static DEFS: OnceLock<serde_json::Value> = OnceLock::new();
-    DEFS.get_or_init(generate_defs)
-}
-
-fn generate_defs() -> serde_json::Value {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let output = std::env::temp_dir().join(format!("sidex-gen-json-schema-{}", std::process::id()));
-    std::fs::create_dir_all(&output).unwrap();
-    let ctx = sidex_diagnostics::DiagnosticCtx::new();
-    ctx.exec(|| {
-        let mut transformer = Transformer::new();
-        let bundle = transformer.load_bundle_recursive(&fixture).unwrap();
-        let unit = transformer.transform(bundle);
-        JsonSchemaGenerator
-            .generate(sidex_gen::Job {
-                unit: &unit,
-                bundle,
-                output: &output,
-                config: &serde_json::Value::Null,
-            })
+    DEFS.get_or_init(|| {
+        let files = sidex_testing::compile_dir("tests/fixtures")
+            .generate(&JsonSchemaGenerator, &())
             .unwrap();
-    });
-    let defs = std::fs::read_to_string(output.join("schema-defs.json")).unwrap();
-    std::fs::remove_dir_all(&output).unwrap();
-    serde_json::from_str(&defs).unwrap()
+        serde_json::from_str(&files["schema-defs.json"]).unwrap()
+    })
 }
 
 /// Aliases have the schema of the aliased type and their own docs.
@@ -169,5 +148,41 @@ fn recursive_variants() {
     assert_eq!(
         branch["properties"]["children"]["items"]["$ref"],
         "#/components/schemas/json_schema_fixture.types.Tree"
+    );
+}
+
+/// The schemas of instances contain the type arguments.
+#[test]
+fn instances() {
+    let defs = generate();
+    let definition = |name: &str| &defs[&format!("json_schema_fixture.types.{name}")];
+    let page = definition("Page--core.builtins.u8");
+    assert_eq!(page["properties"]["items"]["items"]["maximum"], 255);
+    let link = "json_schema_fixture.types.Link--core.builtins.u8";
+    assert_eq!(
+        page["properties"]["next"]["$ref"],
+        format!("#/components/schemas/{link}")
+    );
+    let link = &defs[link]["oneOf"];
+    assert_eq!(link[1]["properties"]["content"]["maximum"], 255);
+    let batch = definition("Batch--core.builtins.bool");
+    assert_eq!(batch["items"]["type"], "boolean");
+}
+
+/// Opaque types may refer to a schema of their own.
+#[test]
+fn external_schemas() {
+    assert_eq!(
+        generate()["json_schema_fixture.types.Token"],
+        serde_json::json!({ "type": "string", "$ref": "https://example.com/token.json" }),
+    );
+}
+
+/// No value is valid for a variant without cases.
+#[test]
+fn empty_variants() {
+    assert_eq!(
+        generate()["json_schema_fixture.types.Never"],
+        serde_json::json!({ "not": true }),
     );
 }

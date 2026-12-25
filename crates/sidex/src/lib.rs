@@ -24,9 +24,9 @@
 //! strings, sequences, maps, and bytes are cheap to clone, and its maps preserve
 //! insertion order. The built-in `json` type is a [`JsonValue`], self-describing
 //! data following the JSON data model. The JSON format can also hold documents
-//! in values. This crate does not expose third-party crates in its
-//! interfaces. Compatibility features implement the traits for the types of
-//! popular crates instead.
+//! in values. The types and functions of this crate do not mention third-party
+//! crates. Compatibility features add implementations of traits for the types of
+//! popular crates.
 //!
 //! # Example
 //!
@@ -144,12 +144,11 @@ pub use crate::encode::View;
 pub use crate::shape::Shape;
 pub use crate::shape::Shaped;
 
-/// Macro for including bundles build with [`sidex_build_rs`].
+/// Includes the code that a build script generated for a bundle with [`sidex_build_rs`].
 ///
-/// [`sidex_build_rs`]: https://docs.rs/sidex_build_rs/latest/sidex_build_rs/
+/// [`sidex_build_rs`]: https://docs.rs/sidex-build-rs/latest/sidex_build_rs/
 ///
-///
-/// ## Examples
+/// # Examples
 ///
 /// To include a bundle named `bundle_name` as a module with the same name, use the
 /// following macro invocation:

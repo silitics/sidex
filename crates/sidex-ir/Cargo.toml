@@ -11,6 +11,7 @@ homepage.workspace = true
 [dependencies]
 # Required for encoding and decoding Sidex IR.
 sidex.workspace = true # PUBLIC
+thiserror.workspace = true
 
 [lints]
 workspace = true

@@ -1,216 +1,129 @@
-//! Parser for the validation expression DSL — turns a stream of [`Token`]s
-//! into the [`Expr`] AST. Hand-written recursive descent; the grammar is
-//! small enough not to need Pratt parsing.
+//! Recursive descent parser for validation expressions.
 
+use std::iter::Peekable;
+use std::vec;
+
+use regex::Regex;
+
+use crate::Error;
 use crate::ast::CmpOp;
 use crate::ast::Expr;
-use crate::ast::Literal;
-use crate::lexer::LexError;
-use crate::lexer::Spanned;
+use crate::ast::Operand;
 use crate::lexer::Token;
 use crate::lexer::lex;
 
-/// A parser error. Carries a span (within the body source) for diagnostics.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
-    pub message: String,
-    pub start: usize,
-    pub end: usize,
-}
-
-impl From<LexError> for ParseError {
-    fn from(e: LexError) -> Self {
-        Self {
-            message: e.message,
-            start: e.start,
-            end: e.end,
-        }
-    }
-}
-
-/// Parse a validation expression body. The input must already have outer
-/// `{` / `}` stripped — what's stored in `TokensValue.text`.
-pub fn parse(input: &str) -> Result<Expr, ParseError> {
-    let tokens = lex(input)?;
-    let mut p = Parser {
-        tokens,
-        pos: 0,
-        end: input.len(),
+/// Parses the text between the braces of `#[validate({ ... })]`.
+pub fn parse(input: &str) -> Result<Expr, Error> {
+    let mut parser = Parser {
+        tokens: lex(input)?.into_iter().peekable(),
     };
-    let expr = p.parse_expr()?;
-    if let Some(extra) = p.peek().cloned() {
-        return Err(ParseError {
-            message: "Unexpected trailing token.".to_owned(),
-            start: extra.start,
-            end: extra.end,
-        });
+    let expr = parser.expr()?;
+    if parser.tokens.next().is_some() {
+        return Err(Error::new("Unexpected trailing token."));
     }
     Ok(expr)
 }
 
 struct Parser {
-    tokens: Vec<Spanned>,
-    pos: usize,
-    end: usize,
+    tokens: Peekable<vec::IntoIter<Token>>,
 }
 
 impl Parser {
-    fn peek(&self) -> Option<&Spanned> {
-        self.tokens.get(self.pos)
-    }
-
-    fn bump(&mut self) -> Option<Spanned> {
-        let tok = self.tokens.get(self.pos).cloned();
-        if tok.is_some() {
-            self.pos += 1;
-        }
-        tok
-    }
-
-    fn expect(&mut self, want: &Token, label: &str) -> Result<Spanned, ParseError> {
-        match self.peek() {
-            Some(tok) if &tok.token == want => Ok(self.bump().unwrap()),
-            Some(other) => {
-                Err(ParseError {
-                    message: format!("Expected {label}."),
-                    start: other.start,
-                    end: other.end,
-                })
+    fn expr(&mut self) -> Result<Expr, Error> {
+        if let Some(Token::Ident(name)) = self.tokens.peek() {
+            if name != "matches" {
+                return Err(Error::new(format!(
+                    "Unknown function `{name}`. The only function is `matches(_, \"<pattern>\")`."
+                )));
             }
-            None => {
-                Err(ParseError {
-                    message: format!("Expected {label}, found end of input."),
-                    start: self.end,
-                    end: self.end,
-                })
-            }
+            self.tokens.next();
+            return self.matches();
         }
-    }
-
-    fn parse_expr(&mut self) -> Result<Expr, ParseError> {
-        let first = self.parse_primary()?;
-        // Comparison chain.
-        if let Some(op) = self.peek_cmp_op() {
-            let mut operands = vec![first];
-            let mut ops = Vec::new();
+        let mut operands = vec![self.operand()?];
+        let mut ops = Vec::new();
+        while let Some(op) = self.eat_cmp_op() {
             ops.push(op);
-            self.bump();
-            operands.push(self.parse_primary()?);
-            while let Some(op) = self.peek_cmp_op() {
-                ops.push(op);
-                self.bump();
-                operands.push(self.parse_primary()?);
-            }
-            return Ok(Expr::Compare { operands, ops });
+            operands.push(self.operand()?);
         }
-        Ok(first)
+        if ops.is_empty() {
+            return Err(Error::new("Expected a comparison operator."));
+        }
+        Ok(Expr::Compare { operands, ops })
     }
 
-    fn peek_cmp_op(&self) -> Option<CmpOp> {
-        self.peek().and_then(|s| {
-            match s.token {
-                Token::Lt => Some(CmpOp::Lt),
-                Token::Le => Some(CmpOp::Le),
-                Token::EqEq => Some(CmpOp::Eq),
-                Token::BangEq => Some(CmpOp::Ne),
-                Token::Ge => Some(CmpOp::Ge),
-                Token::Gt => Some(CmpOp::Gt),
-                _ => None,
+    /// Parses the arguments of `matches`.
+    fn matches(&mut self) -> Result<Expr, Error> {
+        self.expect(&Token::LParen, "(")?;
+        let operand = match self.operand()? {
+            operand @ (Operand::Value | Operand::Member(_)) => operand,
+            Operand::Number(_) | Operand::String(_) => {
+                return Err(Error::new("The first argument of `matches` must be `_`."));
             }
-        })
-    }
-
-    fn parse_primary(&mut self) -> Result<Expr, ParseError> {
-        let Some(tok) = self.peek().cloned() else {
-            return Err(ParseError {
-                message: "Expected an expression, found end of input.".to_owned(),
-                start: self.end,
-                end: self.end,
-            });
         };
-        match tok.token {
-            Token::Underscore => {
-                self.bump();
-                self.parse_member_chain()
-            }
-            Token::Number(n) => {
-                self.bump();
-                Ok(Expr::Lit(Literal::Number(n)))
-            }
-            Token::String(s) => {
-                self.bump();
-                Ok(Expr::Lit(Literal::String(s)))
-            }
-            Token::Ident(name) => {
-                self.bump();
-                if matches!(self.peek().map(|s| &s.token), Some(Token::LParen)) {
-                    self.parse_call(name)
+        self.expect(&Token::Comma, ",")?;
+        let Some(Token::String(pattern)) = self.tokens.next() else {
+            return Err(Error::new(
+                "The second argument of `matches` must be a string.",
+            ));
+        };
+        // The `regex` crate defines which patterns are valid on every target. It rejects
+        // features such as lookaround, whose support differs by target.
+        if let Err(error) = Regex::new(&pattern) {
+            return Err(Error::new(format!(
+                "Invalid regex pattern `{pattern}`: {error}"
+            )));
+        }
+        self.expect(&Token::RParen, ")")?;
+        Ok(Expr::Matches { operand, pattern })
+    }
+
+    fn operand(&mut self) -> Result<Operand, Error> {
+        match self.tokens.next() {
+            Some(Token::Underscore) => self.member_chain(),
+            Some(Token::Number(number)) => {
+                if number.parse().is_ok_and(f64::is_finite) {
+                    Ok(Operand::Number(number))
                 } else {
-                    Err(ParseError {
-                        message: format!(
-                            "Bare identifier `{name}` is not a valid expression. \
-                             Did you mean to call a function (e.g., `{name}(_)`)?"
-                        ),
-                        start: tok.start,
-                        end: tok.end,
-                    })
+                    Err(Error::new("The number is too large."))
                 }
             }
-            _ => {
-                Err(ParseError {
-                    message: "Expected `_`, a literal, or a function call.".to_owned(),
-                    start: tok.start,
-                    end: tok.end,
-                })
-            }
+            Some(Token::String(string)) => Ok(Operand::String(string)),
+            Some(_) => Err(Error::new("Expected `_` or a literal.")),
+            None => Err(Error::new("Expected an operand, found end of input.")),
         }
     }
 
-    fn parse_member_chain(&mut self) -> Result<Expr, ParseError> {
+    /// Parses the members after a placeholder.
+    fn member_chain(&mut self) -> Result<Operand, Error> {
         let mut path = Vec::new();
-        while matches!(self.peek().map(|s| &s.token), Some(Token::Dot)) {
-            self.bump();
-            let next = self.bump().ok_or_else(|| {
-                ParseError {
-                    message: "Expected field name after `.`.".to_owned(),
-                    start: self.end,
-                    end: self.end,
-                }
-            })?;
-            let Token::Ident(name) = next.token else {
-                return Err(ParseError {
-                    message: "Expected an identifier after `.`.".to_owned(),
-                    start: next.start,
-                    end: next.end,
-                });
+        while self.tokens.next_if_eq(&Token::Dot).is_some() {
+            let Some(Token::Ident(name)) = self.tokens.next() else {
+                return Err(Error::new("Expected a name after `.`."));
             };
             path.push(name);
         }
         Ok(if path.is_empty() {
-            Expr::Underscore
+            Operand::Value
         } else {
-            Expr::Member { path }
+            Operand::Member(path)
         })
     }
 
-    fn parse_call(&mut self, name: String) -> Result<Expr, ParseError> {
-        self.expect(&Token::LParen, "`(`")?;
-        let mut args = Vec::new();
-        if !matches!(self.peek().map(|s| &s.token), Some(Token::RParen)) {
-            args.push(self.parse_call_arg()?);
-            while matches!(self.peek().map(|s| &s.token), Some(Token::Comma)) {
-                self.bump();
-                args.push(self.parse_call_arg()?);
-            }
+    /// Consumes the next token, which must be `token`.
+    fn expect(&mut self, token: &Token, text: &str) -> Result<(), Error> {
+        match self.tokens.next_if_eq(token) {
+            Some(_) => Ok(()),
+            None => Err(Error::new(format!("Expected `{text}`."))),
         }
-        self.expect(&Token::RParen, "`)`")?;
-        Ok(Expr::Call { name, args })
     }
 
-    fn parse_call_arg(&mut self) -> Result<Expr, ParseError> {
-        // For v1, call args are primaries (no nested comparisons). Keeps the
-        // grammar honest and avoids ambiguity with `f(a < b, c)`.
-        self.parse_primary()
+    /// Consumes a comparison operator if it is the next token.
+    fn eat_cmp_op(&mut self) -> Option<CmpOp> {
+        let Some(&Token::Cmp(op)) = self.tokens.peek() else {
+            return None;
+        };
+        self.tokens.next();
+        Some(op)
     }
 }
 
@@ -218,75 +131,83 @@ impl Parser {
 mod tests {
     use super::*;
 
+    /// Each form of the grammar produces the corresponding expression.
     #[test]
-    fn parses_underscore_alone() {
-        assert_eq!(parse("_").unwrap(), Expr::Underscore);
-    }
-
-    #[test]
-    fn parses_member_chain() {
-        assert_eq!(
-            parse("_.length").unwrap(),
-            Expr::Member {
-                path: vec!["length".into()],
-            }
-        );
-        assert_eq!(
-            parse("_.user.email").unwrap(),
-            Expr::Member {
-                path: vec!["user".into(), "email".into()],
-            }
-        );
-    }
-
-    #[test]
-    fn parses_chained_comparison() {
-        let parsed = parse("0 <= _ <= 100").unwrap();
-        let Expr::Compare { operands, ops } = parsed else {
-            panic!("expected a comparison");
+    fn parses_expressions() {
+        let number = |text: &str| Operand::Number(text.to_owned());
+        let member = |path: &[&str]| {
+            let path = path.iter().copied().map(str::to_owned);
+            Operand::Member(path.collect())
         };
-        assert_eq!(ops, vec![CmpOp::Le, CmpOp::Le]);
-        assert_eq!(operands.len(), 3);
-        assert!(matches!(operands[0], Expr::Lit(Literal::Number(_))));
-        assert!(matches!(operands[1], Expr::Underscore));
-        assert!(matches!(operands[2], Expr::Lit(Literal::Number(_))));
+        for (source, expr) in [
+            (
+                "0 <= _ < 100",
+                Expr::Compare {
+                    operands: vec![number("0"), Operand::Value, number("100")],
+                    ops: vec![CmpOp::Le, CmpOp::Lt],
+                },
+            ),
+            (
+                "_.größe.min == \"a\"",
+                Expr::Compare {
+                    operands: vec![member(&["größe", "min"]), Operand::String("a".to_owned())],
+                    ops: vec![CmpOp::Eq],
+                },
+            ),
+            (
+                r#"matches(_.code, "^[A-Z]+$")"#,
+                Expr::Matches {
+                    operand: member(&["code"]),
+                    pattern: "^[A-Z]+$".to_owned(),
+                },
+            ),
+        ] {
+            assert_eq!(parse(source).unwrap(), expr, "{source}");
+        }
     }
 
+    /// Errors name what is wrong.
     #[test]
-    fn parses_matches_call() {
-        let parsed = parse(r#"matches(_, "^[A-Z]+$")"#).unwrap();
-        assert_eq!(
-            parsed,
-            Expr::Call {
-                name: "matches".into(),
-                args: vec![
-                    Expr::Underscore,
-                    Expr::Lit(Literal::String("^[A-Z]+$".into())),
-                ],
-            }
-        );
+    fn rejects_invalid_expressions() {
+        for (source, message) in [
+            ("", "Expected an operand, found end of input."),
+            ("_", "Expected a comparison operator."),
+            ("_ <=", "Expected an operand, found end of input."),
+            ("<= 5", "Expected `_` or a literal."),
+            ("_ <= 5 6", "Unexpected trailing token."),
+            ("_ == matches", "Expected `_` or a literal."),
+            ("_.", "Expected a name after `.`."),
+            ("_.5 < 1", "Expected a name after `.`."),
+            (
+                "size(_)",
+                "Unknown function `size`. The only function is `matches(_, \"<pattern>\")`.",
+            ),
+            ("matches", "Expected `(`."),
+            ("matches(_", "Expected `,`."),
+            (
+                "matches(5, \"a\")",
+                "The first argument of `matches` must be `_`.",
+            ),
+            (
+                "matches(_, 5)",
+                "The second argument of `matches` must be a string.",
+            ),
+            ("matches(_, \"a\"", "Expected `)`."),
+            ("matches(_, \"a\") == 1", "Unexpected trailing token."),
+        ] {
+            assert_eq!(parse(source).unwrap_err().to_string(), message, "{source}");
+        }
+        let error = parse(&format!("_ < 1{}", "0".repeat(400))).unwrap_err();
+        assert_eq!(error.to_string(), "The number is too large.");
     }
 
+    /// Only patterns that the `regex` crate supports are valid.
     #[test]
-    fn parses_cross_field_predicate() {
-        // `_.min <= _.max` is a comparison with two member-access operands.
-        let parsed = parse("_.min <= _.max").unwrap();
-        let Expr::Compare { operands, ops } = parsed else {
-            panic!("expected a comparison");
-        };
-        assert_eq!(ops, vec![CmpOp::Le]);
-        assert_eq!(operands.len(), 2);
-    }
-
-    #[test]
-    fn rejects_bare_identifier() {
-        let err = parse("foo").unwrap_err();
-        assert!(err.message.contains("not a valid expression"));
-    }
-
-    #[test]
-    fn rejects_trailing_garbage() {
-        let err = parse("_ <= 5 6").unwrap_err();
-        assert!(err.message.contains("trailing"));
+    fn rejects_invalid_patterns() {
+        for pattern in ["^[A-Z+$", "(?=lookahead)"] {
+            let error = parse(&format!(r#"matches(_, "{pattern}")"#)).unwrap_err();
+            let message = error.to_string();
+            assert!(message.starts_with("Invalid regex pattern"), "{message}");
+        }
     }
 }

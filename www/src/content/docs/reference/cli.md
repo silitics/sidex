@@ -14,7 +14,7 @@ Commands that load a bundle locate `sidex.toml` in the working directory or a pa
 sidex new NAME
 ```
 
-Creates `NAME/sidex.toml` with bundle version `0.1.0` and a `NAME/schemas` directory. Use a new directory name; this command writes the manifest.
+Creates `NAME/sidex.toml` with bundle version `0.1.0` and a `NAME/schemas` directory. Fails if `NAME` is not an identifier or if `NAME/sidex.toml` exists.
 
 ## check
 
@@ -40,7 +40,7 @@ Without paths, formats the current bundle's schema files. Explicit directories a
 | A file would change             | `1`       |
 | A file failed to format         | `2`       |
 
-Without `--check`, the command writes formatted files.
+Without `--check`, the command writes formatted files. It reports schemas with syntax errors, leaves them unchanged, and exits with code `2`.
 
 ## generate
 
@@ -48,14 +48,14 @@ Without `--check`, the command writes formatted files.
 sidex generate BACKEND OUTPUT [--config-override KEY=VALUE]...
 ```
 
-| Backend         | Output                                              |
-| --------------- | --------------------------------------------------- |
-| `rust`          | `mod.rs`                                            |
-| `rust-embedded` | `mod.rs`                                            |
-| `ts`            | One `.ts` per schema and `index.ts`                 |
-| `py`            | One `.py` per schema, `__init__.py`, and `py.typed` |
-| `json-schema`   | Type schema documents and `schema-defs.json`        |
-| `ir`            | Compact `ir.json`                                   |
+| Backend         | Output                                                           |
+| --------------- | ---------------------------------------------------------------- |
+| `rust`          | `mod.rs`                                                         |
+| `rust-embedded` | `mod.rs`                                                         |
+| `ts`            | One `.ts` per schema and `index.ts`                              |
+| `py`            | One `.py` per schema, `__init__.py`, `_sidex.py`, and `py.typed` |
+| `json-schema`   | Type schema documents and `schema-defs.json`                     |
+| `ir`            | Compact `ir.json`                                                |
 
 Configuration comes from `[backend.BACKEND]` in the manifest. Repeat `--config-override` to change individual settings for this invocation.
 
@@ -95,4 +95,4 @@ The CLI currently has no `json validate` subcommand. Use a JSON Schema validator
 sidex validate-ir FILE
 ```
 
-Deserializes Sidex IR and asserts exact equality with compact reserialization. Intended as a strict developer check. It is sensitive to object key order and can reject generated IR containing unordered metadata maps. This is not an application JSON validator.
+Deserializes Sidex IR and fails unless compact reserialization yields the same text. This is a check for developers of Sidex and of tools that write IR. It is not an application JSON validator.

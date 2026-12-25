@@ -69,8 +69,8 @@ record Page<T> {
 alias Names: Page<string>
 ```
 
-The current generator can also emit documents for definitions with unbound parameters, but those contain placeholder references. Use schemas for concrete instances as validation contracts.
+The generator writes a schema for every instance that your definitions mention, for example `bundle.schema.Page--core.builtins.string.schema.json`. It also writes the schema `bundle.schema.Page--.schema.json` for the generic definition itself, in which values of a type parameter are unrestricted.
 
-## Current Configuration Surface
+## Configuration
 
-The CLI backend uses its built-in JSON Schema settings. Fields such as `id_prefix` and the Rust library's `JsonSchemaConfig` are not wired through `sidex.toml` in the current generator. Use `json` attributes for the supported schema-level customization.
+The backend has no configuration. Use `json` attributes to customize the schemas.

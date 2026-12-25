@@ -1,279 +1,191 @@
-//! Integration tests for the sidex-fuzz walker.
-//!
-//! These exercise the walker against the fixture bundle in `tests/fixtures/`,
-//! loaded through the same path as the Sidex CLI. They are aimed at the
-//! shape-correctness of generated values for each Sidex construct, not at
-//! the statistical distribution of draws.
+//! Tests for the shape of the values generated for each kind of type.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::mem;
 
 use serde_json::Value;
-use sidex_core::ir;
-use sidex_core::transformer::Transformer;
 use sidex_fuzz::Config;
 use sidex_fuzz::Source;
-use sidex_fuzz::generate;
-use sidex_fuzz::lookup_type;
 
-fn load_fixture() -> ir::Ir {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let mut transformer = Transformer::new();
-    let bundle = transformer
-        .load_bundle_recursive(&path)
-        .expect("fixture bundle loads");
-    transformer.transform(bundle)
-}
-
-fn sample(ir: &ir::Ir, path: &str, seed: u64) -> Value {
-    let typ = lookup_type(ir, path).unwrap_or_else(|| panic!("type `{path}` not found"));
-    let mut source = Source::from_seed(seed);
-    generate(ir, &typ, &mut source, &Config::default())
-        .unwrap_or_else(|err| panic!("generation failed for `{path}`: {err:?}"))
-}
-
+/// Equal seeds produce equal values.
 #[test]
-fn deterministic_for_same_seed() {
-    let ir = load_fixture();
-    let a = sample(&ir, "fuzz_fixture::data::Point", 42);
-    let b = sample(&ir, "fuzz_fixture::data::Point", 42);
-    assert_eq!(a, b);
+fn values_are_deterministic() {
+    assert_eq!(samples("Point", 50), samples("Point", 50));
 }
 
+/// Records have a value for every required field, and floats include the non-finite
+/// numbers, which are strings.
 #[test]
-fn point_has_two_floats() {
-    let ir = load_fixture();
-    for seed in 0..10 {
-        let value = sample(&ir, "fuzz_fixture::data::Point", seed);
-        let obj = value.as_object().expect("Point is an object");
-        assert!(obj.get("x").is_some_and(is_float), "x is f64");
-        assert!(obj.get("y").is_some_and(is_float), "y is f64");
-        assert_eq!(obj.len(), 2, "no extra fields");
+fn floats() {
+    let mut strings = HashSet::new();
+    for value in samples("Point", 500) {
+        assert_eq!(value.as_object().unwrap().len(), 2);
+        for field in [&value["x"], &value["y"]] {
+            match field {
+                Value::Number(_) => {}
+                Value::String(text) => {
+                    strings.insert(text.clone());
+                }
+                _ => panic!("expected a float, got {field}"),
+            }
+        }
     }
+    let expected = ["NaN", "+Infinity", "-Infinity"].map(ToOwned::to_owned);
+    assert_eq!(strings, HashSet::from(expected));
 }
 
-/// Returns whether the value represents a float.
-fn is_float(value: &Value) -> bool {
-    value.is_f64()
-        || value.is_i64()
-        || value.is_u64()
-        || matches!(value.as_str(), Some("NaN" | "+Infinity" | "-Infinity"))
-}
-
+/// Values of type `f32` are written with the fewest digits that identify them. Otherwise,
+/// decoding and encoding them again would yield different text.
 #[test]
-fn f32_field_wire_form_survives_f32_roundtrip() {
-    // Regression: when the same float table was used for both `f32` and `f64`
-    // fields, sample values like `f64::MAX` would land in an `f32` field, the
-    // Rust driver would deserialize to `f32::INFINITY`, and the round-trip
-    // would diverge from looser dynamic-type targets that kept f64 precision.
-    // After the fix, every value drawn for an `f32` field is in `f32` range
-    // *and* its JSON wire form is the f32-shortest decimal — critical because
-    // the Rust driver re-serializes via `ryu_f32`, which would otherwise emit
-    // a different (shorter) string than the source.
-    let ir = load_fixture();
-    for seed in 0..500 {
-        let value = sample(&ir, "fuzz_fixture::data::F32Point", seed);
-        let obj = value.as_object().unwrap();
-        for key in ["x", "y"] {
+fn single_precision_floats_survive_a_round_trip() {
+    for value in samples("F32Point", 500) {
+        for field in [&value["x"], &value["y"]] {
             // Non-finite floats are strings.
-            let Some(f) = obj.get(key).and_then(Value::as_f64) else {
+            let Some(number) = field.as_f64() else {
                 continue;
             };
-            // The wire form must equal the value's f32-shortest decimal —
-            // otherwise the Rust driver's deserialize-as-f32 / serialize-as-f32
-            // path emits a different string and the conformance suite flags
-            // it as a divergence.
-            assert_eq!(
-                f.to_string(),
-                (f as f32).to_string(),
-                "f32 field's JSON wire form differs from its f32-shortest decimal \
-                 (seed {seed}, key {key})",
-            );
+            assert_eq!(number.to_string(), (number as f32).to_string());
         }
     }
 }
 
+/// Optional fields are sometimes missing, required fields never.
 #[test]
-fn float_table_emits_nan_and_inf_as_strings() {
-    let ir = load_fixture();
-    let mut seen = std::collections::HashSet::new();
-    for seed in 0..500 {
-        let v = sample(&ir, "fuzz_fixture::data::Point", seed);
-        for key in ["x", "y"] {
-            if let Some(s) = v.get(key).and_then(Value::as_str) {
-                seen.insert(s.to_owned());
-            }
-        }
-    }
-    assert!(seen.contains("NaN"), "expected NaN string, saw {seen:?}");
-    assert!(
-        seen.contains("+Infinity"),
-        "expected +Infinity, saw {seen:?}"
-    );
-    assert!(
-        seen.contains("-Infinity"),
-        "expected -Infinity, saw {seen:?}"
-    );
+fn optional_fields() {
+    let values = samples("OptFields", 50);
+    assert!(values.iter().all(|value| value.get("required").is_some()));
+    assert!(values.iter().any(|value| value.get("maybe").is_some()));
+    assert!(values.iter().any(|value| value.get("maybe").is_none()));
 }
 
+/// Externally tagged variants are the name of a case or an object with one field.
 #[test]
-fn optional_fields_sometimes_missing() {
-    let ir = load_fixture();
-    let mut saw_missing = false;
-    let mut saw_present = false;
-    for seed in 0..50 {
-        let value = sample(&ir, "fuzz_fixture::data::OptFields", seed);
-        let obj = value.as_object().unwrap();
-        assert!(
-            obj.contains_key("required"),
-            "required field always present"
-        );
-        if obj.contains_key("maybe") {
-            saw_present = true;
+fn externally_tagged_variant() {
+    let mut seen_unit = false;
+    let mut seen_data = false;
+    for value in samples("ExternallyTagged", 30) {
+        if let Value::Object(object) = &value {
+            assert!(object.keys().eq(["Data"]));
+            seen_data = true;
         } else {
-            saw_missing = true;
+            assert_eq!(value, "Unit");
+            seen_unit = true;
         }
     }
-    assert!(saw_missing, "expected at least one sample without `maybe`");
-    assert!(saw_present, "expected at least one sample with `maybe`");
+    assert!(seen_unit && seen_data);
 }
 
+/// Adjacently tagged variants use the field names in the schema.
 #[test]
-fn externally_tagged_unit_is_string() {
-    let ir = load_fixture();
-    let mut saw_unit_string = false;
-    let mut saw_data_object = false;
-    for seed in 0..30 {
-        let value = sample(&ir, "fuzz_fixture::data::ExternallyTagged", seed);
-        match value {
-            Value::String(s) => {
-                assert_eq!(s, "Unit");
-                saw_unit_string = true;
-            }
-            Value::Object(map) => {
-                assert!(map.contains_key("Data"));
-                assert_eq!(map.len(), 1);
-                saw_data_object = true;
-            }
-            other => panic!("unexpected variant shape: {other}"),
-        }
-    }
-    assert!(saw_unit_string && saw_data_object);
-}
-
-#[test]
-fn adjacently_tagged_uses_custom_field_names() {
-    let ir = load_fixture();
-    for seed in 0..30 {
-        let value = sample(&ir, "fuzz_fixture::data::AdjacentlyTagged", seed);
-        let obj = value.as_object().unwrap();
-        let tag = obj.get("kind").and_then(Value::as_str).unwrap();
-        assert!(tag == "Unit" || tag == "Data");
-        if tag == "Data" {
-            assert!(obj.contains_key("data"));
+fn adjacently_tagged_variant() {
+    for value in samples("AdjacentlyTagged", 30) {
+        match value["kind"].as_str() {
+            Some("Unit") => {}
+            Some("Data") => assert!(value.get("data").is_some()),
+            _ => panic!("unexpected tag in {value}"),
         }
     }
 }
 
+/// Internally tagged variants contain the fields of records next to the tag.
 #[test]
-fn internally_tagged_inlines_record_payload() {
-    let ir = load_fixture();
-    let mut saw_record_inline = false;
-    for seed in 0..30 {
-        let value = sample(&ir, "fuzz_fixture::data::InternallyTagged", seed);
-        let obj = value.as_object().unwrap();
-        let tag = obj.get("kind").and_then(Value::as_str).unwrap();
-        if tag == "AsRecord" {
-            assert!(obj.contains_key("x"), "x inlined alongside tag");
-            assert!(obj.contains_key("y"), "y inlined alongside tag");
-            saw_record_inline = true;
-        }
-    }
-    assert!(saw_record_inline);
+fn internally_tagged_variant() {
+    let values = samples("InternallyTagged", 30);
+    let mut records = values
+        .iter()
+        .filter(|value| value["kind"] == "AsRecord")
+        .peekable();
+    assert!(records.peek().is_some());
+    assert!(records.all(|value| value.get("x").is_some() && value.get("y").is_some()));
 }
 
+/// Implicitly tagged variants are the payload of a case.
 #[test]
-fn implicitly_tagged_emits_just_payload() {
-    let ir = load_fixture();
-    let mut saw_string = false;
-    let mut saw_bool = false;
-    for seed in 0..30 {
-        let value = sample(&ir, "fuzz_fixture::data::ImplicitlyTagged", seed);
-        match value {
-            Value::String(_) => saw_string = true,
-            Value::Bool(_) => saw_bool = true,
-            other => panic!("expected string or bool, got: {other}"),
-        }
-    }
-    assert!(saw_string && saw_bool);
+fn implicitly_tagged_variant() {
+    let values = samples("ImplicitlyTagged", 30);
+    assert!(
+        values
+            .iter()
+            .all(|value| value.is_string() || value.is_boolean())
+    );
+    assert!(values.iter().any(Value::is_string));
+    assert!(values.iter().any(Value::is_boolean));
 }
 
+/// Fallback cases are only chosen if there are no other cases.
 #[test]
-fn fallback_cases_are_only_picked_without_other_cases() {
-    let ir = load_fixture();
-    for seed in 0..30 {
-        assert_eq!(
-            sample(&ir, "fuzz_fixture::data::WithFallback", seed),
-            Value::from("Unit")
-        );
-        assert!(sample(&ir, "fuzz_fixture::data::OnlyFallback", seed).is_boolean());
-    }
+fn fallback_cases() {
+    assert!(
+        samples("WithFallback", 30)
+            .iter()
+            .all(|value| value == "Unit")
+    );
+    assert!(samples("OnlyFallback", 30).iter().all(Value::is_boolean));
 }
 
+/// 64-bit integers cover the full range and are strings beyond 2^53 - 1.
 #[test]
-fn i64_includes_full_range() {
-    let ir = load_fixture();
-    let mut saw_max = false;
-    for seed in 0..300 {
-        let v = sample(&ir, "fuzz_fixture::data::BigInts", seed);
-        if v.get("s").and_then(Value::as_str) == Some(&i64::MAX.to_string()) {
-            saw_max = true;
-        }
-    }
-    assert!(saw_max, "expected i64::MAX as a string");
-}
-
-#[test]
-fn integers_with_64_bits_are_numbers_or_decimal_strings_beyond_2_53() {
+fn integers_with_64_bits() {
     const MAX_SAFE: u128 = (1 << 53) - 1;
-    let ir = load_fixture();
-    for seed in 0..50 {
-        let v = sample(&ir, "fuzz_fixture::data::BigInts", seed);
-        for value in [v.get("s").unwrap(), v.get("u").unwrap()] {
-            let integer = match value {
-                Value::Number(number) => number.to_string().parse::<i128>().unwrap(),
-                Value::String(text) => text.parse::<i128>().expect("decimal integer"),
-                other => panic!("expected a number or a string, got: {other}"),
-            };
+    let values = samples("BigInts", 300);
+    assert!(
+        values
+            .iter()
+            .any(|value| value["s"] == "9223372036854775807")
+    );
+    for value in values {
+        for field in [&value["s"], &value["u"]] {
+            let text = field.as_str().map_or(field.to_string(), ToOwned::to_owned);
+            let integer: i128 = text.parse().unwrap();
             assert_eq!(
-                value.is_string(),
+                field.is_string(),
                 integer.unsigned_abs() > MAX_SAFE,
-                "{value} uses the wrong representation"
+                "{field}"
             );
         }
     }
 }
 
+/// Opaque types have the JSON type in the schema, or else any type.
 #[test]
-fn opaque_with_json_attr_uses_declared_type() {
-    let ir = load_fixture();
-    for seed in 0..20 {
-        let value = sample(&ir, "fuzz_fixture::data::UuidString", seed);
-        assert!(value.is_string(), "UuidString declared as string-typed");
+fn opaque_types() {
+    assert!(samples("UuidString", 20).iter().all(Value::is_string));
+    let types: HashSet<_> = samples("Uuid", 50).iter().map(mem::discriminant).collect();
+    assert!(types.len() > 1);
+}
+
+/// Values of recursive types are finite.
+#[test]
+fn recursive_types() {
+    assert!(samples("Tree", 50).iter().all(Value::is_object));
+    let ir = sidex_testing::compile_dir("tests/fixtures").ir;
+    let typ = sidex_fuzz::lookup_type(&ir, "fuzz_fixture::data::Endless").unwrap();
+    let error = sidex_fuzz::sample(&ir, &typ, 0).unwrap_err();
+    assert_eq!(error.message(), "`Endless` has no finite values");
+    for value in samples("WithoutEndless", 20) {
+        assert_eq!(value, serde_json::json!({ "items": [] }));
     }
 }
 
+/// Map keys of a wrapped integer are integers.
 #[test]
-fn opaque_without_json_attr_falls_back_to_any() {
-    // Without a `#[json(type = ...)]` attribute, the opaque accepts any JSON
-    // value, so the walker should emit a mix of shapes across seeds.
-    let ir = load_fixture();
-    let mut shapes = std::collections::HashSet::new();
-    for seed in 0..50 {
-        let value = sample(&ir, "fuzz_fixture::data::Uuid", seed);
-        shapes.insert(std::mem::discriminant(&value));
-    }
-    assert!(
-        shapes.len() >= 2,
-        "free-form opaque should produce multiple JSON shapes"
-    );
+fn wrapped_map_keys() {
+    let values = samples("KeyedByUserId", 50);
+    let maps = values
+        .iter()
+        .map(|value| value["items"].as_object().unwrap());
+    let keys: Vec<_> = maps.flat_map(|map| map.keys()).collect();
+    assert!(!keys.is_empty());
+    assert!(keys.iter().all(|key| key.parse::<u32>().is_ok()));
+}
+
+/// Generates `count` values of the type called `name` in the fixture bundle.
+fn samples(name: &str, count: u64) -> Vec<Value> {
+    let ir = sidex_testing::compile_dir("tests/fixtures").ir;
+    let typ = sidex_fuzz::lookup_type(&ir, &format!("fuzz_fixture::data::{name}")).unwrap();
+    let sample = |seed| {
+        let mut source = Source::from_seed(seed);
+        sidex_fuzz::generate(&ir, &typ, &mut source, &Config::default()).unwrap()
+    };
+    (0..count).map(sample).collect()
 }

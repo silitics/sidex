@@ -37,7 +37,7 @@
 //! | `date` | `YYYY-MM-DD` string | |
 //! | sequence | sequence | |
 //! | map | map with keys as text (see below) | |
-//! | record | map from JSON field names to values | `null` for absent optional fields, unless `null` is a value of the field's type |
+//! | record | map from JSON field names to values | `null` for absent optional fields |
 //! | variant | depends on the tagging (see below) | |
 //! | wrapper | representation of the wrapped type | |
 //! | `json` | the value itself | |
@@ -102,6 +102,8 @@
 use std::cell::RefCell;
 
 use self::decoding::Unknown;
+#[cfg(feature = "validation")]
+pub(crate) use self::encoding::with_map_key;
 pub use self::meta::Case;
 pub use self::meta::Field;
 pub use self::meta::Opaque;
@@ -183,6 +185,10 @@ pub fn from_value<T: Decode>(value: &JsonValue) -> Result<T, DecodeError> {
 ///
 /// Use this for documents written by people, such as configuration files, where
 /// unknown fields are likely typos.
+///
+/// The payload of an implicitly tagged variant only matches a case if it has no
+/// fields unknown to that case. So the value may have another case than with
+/// [`from_value`], for instance, that of a more specific record declared later.
 ///
 /// ```
 /// use sidex::types::JsonValue;

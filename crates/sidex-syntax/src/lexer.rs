@@ -1,382 +1,265 @@
-//! Hand-written lexer for Sidex schemas.
+//! Lexer for Sidex schemas.
 //!
-//! Iterates the source by Unicode scalar values (not bytes), so the spans it
-//! produces are character-indexed — matching the convention used elsewhere in
-//! the IR.
+//! [`lex`] splits a source into tokens and trivia. Characters that are neither are
+//! reported and skipped.
 
 use std::sync::Arc;
 
 use sidex_diagnostics::Diagnostic;
-use sidex_diagnostics::Label;
 use sidex_ir as ir;
 
-use crate::tokens::CommentKind;
-use crate::tokens::DelimiterKind;
-use crate::tokens::DelimiterSymbol;
+use crate::tokens::Delimiter;
 use crate::tokens::DocKind;
 use crate::tokens::Literal;
-use crate::tokens::PunctuationKind;
-use crate::tokens::PunctuationSymbol;
+use crate::tokens::Punctuation;
 use crate::tokens::Token;
 use crate::tokens::TokenKind;
+use crate::trivia::Trivia;
+use crate::trivia::TriviaKind;
 
-/// Lex `text` and return a vector of tokens including whitespace and trivia.
-///
-/// Errors are emitted via the active diagnostic context. The lexer always
-/// makes progress: unexpected characters produce a single-character
-/// [`TokenKind::Error`] token and the lexer continues.
-pub fn lex(src: ir::SourceIdx, text: &str) -> Vec<Token> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut lx = Lexer {
+/// Result of splitting a source.
+pub(crate) struct Lexed {
+    pub(crate) tokens: Vec<Token>,
+    pub(crate) trivia: Vec<Trivia>,
+    /// The position of the end of the source.
+    pub(crate) end: usize,
+}
+
+/// Splits the `text` of the source `src` into tokens and trivia.
+pub(crate) fn lex(src: ir::SourceIdx, text: &str) -> Lexed {
+    let chars = text.chars().collect::<Vec<_>>();
+    let mut lexer = Lexer {
         src,
         chars: &chars,
-        pos: 0,
+        // Some editors add a byte order mark.
+        pos: usize::from(text.starts_with('\u{feff}')),
+        is_line_start: true,
         tokens: Vec::new(),
+        trivia: Vec::new(),
     };
-    while lx.pos < lx.chars.len() {
-        lx.next_token();
+    while let Some(c) = lexer.peek(0) {
+        lexer.lex(c);
     }
-    // Mark composed punctuation: a punctuation immediately followed by another
-    // punctuation (no intervening whitespace or other token) is "composed".
-    mark_composed(&mut lx.tokens);
-    lx.tokens
+    Lexed {
+        tokens: lexer.tokens,
+        trivia: lexer.trivia,
+        end: chars.len(),
+    }
 }
 
-struct Lexer<'a> {
+struct Lexer<'src> {
     src: ir::SourceIdx,
-    chars: &'a [char],
+    chars: &'src [char],
     pos: usize,
+    /// Whether there are only spaces between the start of the line and the position.
+    is_line_start: bool,
     tokens: Vec<Token>,
+    trivia: Vec<Trivia>,
 }
 
-impl<'a> Lexer<'a> {
-    fn span(&self, start: usize, end: usize) -> ir::Span {
-        ir::Span::new(self.src, start, end)
+impl Lexer<'_> {
+    /// Consumes the token or trivia starting with `c`.
+    fn lex(&mut self, c: char) {
+        let start = self.pos;
+        let kind = match (c, self.peek(1)) {
+            _ if c.is_whitespace() => return self.whitespace(),
+            ('/', Some('/')) => {
+                match self.line_comment() {
+                    Some(doc) => doc,
+                    None => return,
+                }
+            }
+            ('/', Some('*')) => return self.block_comment(),
+            ('"', _) => self.string(),
+            ('-', Some(next)) if next.is_ascii_digit() => self.number(),
+            _ if c.is_ascii_digit() => self.number(),
+            _ if is_identifier_char(c) => self.identifier(),
+            _ => {
+                self.pos += 1;
+                let Some(kind) =
+                    delimiter(c).or_else(|| Punctuation::from_char(c).map(TokenKind::Punctuation))
+                else {
+                    let message = format!("Unexpected character {c:?}.");
+                    return self.error(message, "Unexpected character.", start);
+                };
+                kind
+            }
+        };
+        self.push(kind, start);
     }
 
     fn peek(&self, offset: usize) -> Option<char> {
         self.chars.get(self.pos + offset).copied()
     }
 
-    fn push(&mut self, kind: TokenKind, start: usize, end: usize) {
-        self.tokens.push(Token::new(kind, self.span(start, end)));
-    }
-
-    fn next_token(&mut self) {
+    /// Consumes the characters that `predicate` accepts and returns them.
+    fn take_while(&mut self, predicate: impl Fn(char) -> bool) -> String {
         let start = self.pos;
-        let Some(c) = self.peek(0) else {
-            return;
-        };
-
-        if c.is_whitespace() {
-            self.lex_whitespace(start);
-            return;
-        }
-
-        if c == '/' {
-            if self.peek(1) == Some('/') {
-                // Line comment or doc comment (`//`, `///`, `//!`).
-                self.lex_line_comment(start);
-                return;
-            } else if self.peek(1) == Some('*') {
-                self.lex_block_comment(start);
-                return;
-            }
-        }
-
-        if c.is_ascii_digit() {
-            self.lex_number(start, false);
-            return;
-        }
-
-        if c == '-' && self.peek(1).is_some_and(|n| n.is_ascii_digit()) {
+        while self.peek(0).is_some_and(&predicate) {
             self.pos += 1;
-            self.lex_number(start, true);
-            return;
         }
-
-        if c == '"' {
-            self.lex_string(start);
-            return;
-        }
-
-        if is_ident_start(c) {
-            self.lex_ident(start);
-            return;
-        }
-
-        if let Some(kind) = delimiter_kind(c) {
-            self.pos += 1;
-            self.push(kind, start, self.pos);
-            return;
-        }
-
-        if let Some(kind) = PunctuationKind::from_char(c) {
-            self.pos += 1;
-            self.push(
-                TokenKind::Punctuation(PunctuationSymbol::new(kind, false)),
-                start,
-                self.pos,
-            );
-            return;
-        }
-
-        // Unknown character: emit an error token and a diagnostic, then move on.
-        self.pos += 1;
-        let span = self.span(start, self.pos);
-        Diagnostic::error(format!("Unexpected character {:?}.", c))
-            .with_span(Some(span.clone()))
-            .with_label(Label::new(span.clone(), "Unexpected character."))
-            .emit();
-        self.push(TokenKind::Error, start, self.pos);
+        self.chars[start..self.pos].iter().collect()
     }
 
-    fn lex_whitespace(&mut self, start: usize) {
-        while self.peek(0).is_some_and(char::is_whitespace) {
-            self.pos += 1;
+    /// Adds the token between `start` and the current position.
+    fn push(&mut self, kind: TokenKind, start: usize) {
+        if let TokenKind::Punctuation(_) = kind
+            && let Some(previous) = self.tokens.last_mut()
+            && let TokenKind::Punctuation(_) = previous.kind
+        {
+            previous.is_joined = previous.span.end == start;
         }
-        self.push(TokenKind::Whitespace, start, self.pos);
+        self.tokens.push(Token {
+            kind,
+            span: ir::Span::new(self.src, start, self.pos),
+            is_joined: false,
+        });
+        self.is_line_start = false;
     }
 
-    /// Consumes a `//`-prefixed comment. Decides whether it's a doc or normal
-    /// comment based on the third character.
-    fn lex_line_comment(&mut self, start: usize) {
-        // Skip the leading `//`.
-        self.pos += 2;
-        // Determine the comment variety.
-        let third = self.peek(0);
-        let kind: CommentVariety = match third {
-            Some('/') => {
-                // `///` — preceding doc.
-                self.pos += 1;
-                CommentVariety::Doc(DocKind::Preceding)
-            }
-            Some('!') => {
-                // `//!` — inline doc.
-                self.pos += 1;
-                CommentVariety::Doc(DocKind::Inline)
-            }
-            _ => CommentVariety::Line,
-        };
-        let body_start = self.pos;
-        while let Some(c) = self.peek(0) {
-            if c == '\n' {
-                break;
-            }
-            self.pos += 1;
-        }
-        let body: String = self.chars[body_start..self.pos].iter().collect();
-        // Match the legacy lexer: the comment body does NOT include the
-        // terminating newline (which is consumed as whitespace in a later
-        // iteration).
-        let kind_token = match kind {
-            CommentVariety::Doc(doc_kind) => {
-                TokenKind::Doc {
-                    doc: Arc::new(body),
-                    kind: doc_kind,
-                }
-            }
-            CommentVariety::Line => {
-                TokenKind::Comment {
-                    comment: Arc::new(body),
-                    kind: CommentKind::Line,
-                }
-            }
-        };
-        self.push(kind_token, start, self.pos);
-    }
-
-    fn lex_block_comment(&mut self, start: usize) {
-        // Skip the leading `/*`.
-        self.pos += 2;
-        let body_start = self.pos;
-        let mut closed = false;
-        while let Some(c) = self.peek(0) {
-            if c == '*' && self.peek(1) == Some('/') {
-                let body: String = self.chars[body_start..self.pos].iter().collect();
-                self.pos += 2;
-                self.push(
-                    TokenKind::Comment {
-                        comment: Arc::new(body),
-                        kind: CommentKind::Block,
-                    },
-                    start,
-                    self.pos,
-                );
-                closed = true;
-                break;
-            }
-            self.pos += 1;
-        }
-        if !closed {
-            let body: String = self.chars[body_start..self.pos].iter().collect();
-            let span = self.span(start, self.pos);
-            Diagnostic::error("Unclosed block comment.")
-                .with_span(Some(span.clone()))
-                .with_label(Label::new(span.clone(), "Unclosed block comment."))
-                .emit();
-            self.push(
-                TokenKind::Comment {
-                    comment: Arc::new(body),
-                    kind: CommentKind::Block,
-                },
-                start,
-                self.pos,
-            );
-        }
-    }
-
-    /// Lex a numeric literal. `start` is the offset of the leading minus or
-    /// digit; `has_minus` is whether a minus has already been consumed.
-    fn lex_number(&mut self, start: usize, has_minus: bool) {
-        let int_start = self.pos;
-        while self.peek(0).is_some_and(|c| c.is_ascii_digit()) {
-            self.pos += 1;
-        }
-        let integral: String = self.chars[int_start..self.pos].iter().collect();
-
-        let mut fractional = None;
-        if self.peek(0) == Some('.') && self.peek(1).is_some_and(|c| c.is_ascii_digit()) {
-            self.pos += 1; // dot
-            let frac_start = self.pos;
-            while self.peek(0).is_some_and(|c| c.is_ascii_digit()) {
-                self.pos += 1;
-            }
-            let frac: String = self.chars[frac_start..self.pos].iter().collect();
-            fractional = Some(Arc::new(frac));
-        }
-
-        self.push(
-            TokenKind::Literal(Literal::Numeric {
-                has_minus,
-                integral: Arc::new(integral),
-                fractional,
-            }),
+    /// Adds trivia that starts at `start`.
+    fn push_trivia(&mut self, kind: TriviaKind, start: usize) {
+        self.trivia.push(Trivia {
+            kind,
             start,
-            self.pos,
-        );
+            is_trailing: !self.is_line_start,
+        });
+        self.is_line_start = false;
     }
 
-    fn lex_string(&mut self, start: usize) {
-        // Skip the opening quote.
+    /// Reports an error between `start` and the current position.
+    fn error(&self, message: impl Into<String>, label: &str, start: usize) {
+        let span = ir::Span::new(self.src, start, self.pos);
+        Diagnostic::error(message)
+            .with_labeled_span(Some(span), label)
+            .emit();
+    }
+
+    /// Consumes whitespace, of which only blank lines are trivia.
+    fn whitespace(&mut self) {
+        let start = self.pos;
+        let whitespace = self.take_while(char::is_whitespace);
+        let newlines = whitespace.matches('\n').count();
+        if newlines >= 2 {
+            self.push_trivia(TriviaKind::BlankLine, start);
+        }
+        self.is_line_start |= newlines > 0;
+    }
+
+    /// Consumes a comment that spans the rest of the line, which is a token if it is
+    /// documentation.
+    fn line_comment(&mut self) -> Option<TokenKind> {
+        let start = self.pos;
+        self.pos += 2;
+        let doc_kind = match (self.peek(0), self.peek(1)) {
+            // Lines of slashes are separators.
+            (Some('/'), Some('/')) => None,
+            (Some('/'), _) => Some(DocKind::Outer),
+            (Some('!'), _) => Some(DocKind::Inner),
+            _ => None,
+        };
+        if doc_kind.is_some() {
+            self.pos += 1;
+        }
+        let text = Arc::<str>::from(self.take_while(|c| c != '\n'));
+        if doc_kind.is_none() {
+            self.push_trivia(TriviaKind::LineComment(text.clone()), start);
+        }
+        doc_kind.map(|kind| TokenKind::Doc(kind, text))
+    }
+
+    fn block_comment(&mut self) {
+        let start = self.pos;
+        self.pos += 2;
+        let mut text = String::new();
+        loop {
+            text += &self.take_while(|c| c != '*');
+            if self.peek(1) == Some('/') {
+                self.pos += 2;
+                break;
+            }
+            let Some(asterisk) = self.peek(0) else {
+                self.error("Unclosed block comment.", "Unclosed block comment.", start);
+                break;
+            };
+            text.push(asterisk);
+            self.pos += 1;
+        }
+        self.push_trivia(TriviaKind::BlockComment(text.into()), start);
+    }
+
+    /// Consumes a number with an optional sign and fraction.
+    fn number(&mut self) -> TokenKind {
+        let start = self.pos;
+        self.pos += 1;
+        self.take_while(|c| c.is_ascii_digit());
+        if self.peek(0) == Some('.') && self.peek(1).is_some_and(|c| c.is_ascii_digit()) {
+            self.pos += 1;
+            self.take_while(|c| c.is_ascii_digit());
+        }
+        let number = self.chars[start..self.pos].iter().collect::<String>();
+        TokenKind::Literal(Literal::Number(number.into()))
+    }
+
+    /// Consumes a string, which must end on the same line.
+    fn string(&mut self) -> TokenKind {
+        let start = self.pos;
         self.pos += 1;
         let mut value = String::new();
-        let mut closed = false;
-        while let Some(c) = self.peek(0) {
-            match c {
-                '"' => {
+        loop {
+            value += &self.take_while(|c| !matches!(c, '"' | '\\' | '\n'));
+            match (self.peek(0), self.peek(1)) {
+                (Some('"'), _) => {
                     self.pos += 1;
-                    closed = true;
                     break;
                 }
-                '\n' => {
-                    // Unterminated string: stop at the newline so we can recover.
-                    break;
-                }
-                '\\' => {
-                    self.pos += 1;
-                    match self.peek(0) {
-                        Some('\\') => {
-                            value.push('\\');
-                            self.pos += 1;
-                        }
-                        Some('"') => {
-                            value.push('"');
-                            self.pos += 1;
-                        }
-                        Some(other) => {
-                            // Unknown escape — emit a diagnostic and keep both
-                            // characters verbatim so spans stay sane.
-                            let escape_span = self.span(self.pos - 1, self.pos + 1);
-                            Diagnostic::error(format!("Unknown escape sequence `\\{}`.", other))
-                                .with_span(Some(escape_span.clone()))
-                                .with_label(Label::new(escape_span, "Unknown escape sequence."))
-                                .emit();
-                            value.push('\\');
-                            value.push(other);
-                            self.pos += 1;
-                        }
-                        None => break,
+                (Some('\\'), Some(escaped)) => {
+                    self.pos += 2;
+                    if !matches!(escaped, '\\' | '"') {
+                        let message = format!("Unknown escape sequence `\\{escaped}`.");
+                        self.error(message, "Unknown escape sequence.", self.pos - 2);
                     }
+                    value.push(escaped);
                 }
-                other => {
-                    value.push(other);
-                    self.pos += 1;
+                (next, _) => {
+                    if next == Some('\\') {
+                        self.pos += 1;
+                    }
+                    self.error(
+                        "Unclosed string literal.",
+                        "Unclosed string literal.",
+                        start,
+                    );
+                    break;
                 }
             }
         }
-        if !closed {
-            let span = self.span(start, self.pos);
-            Diagnostic::error("Unclosed string literal.")
-                .with_span(Some(span.clone()))
-                .with_label(Label::new(span, "Unclosed string literal."))
-                .emit();
-        }
-        self.push(
-            TokenKind::Literal(Literal::String(Arc::new(value))),
-            start,
-            self.pos,
-        );
+        TokenKind::Literal(Literal::String(value.into()))
     }
 
-    fn lex_ident(&mut self, start: usize) {
-        while self.peek(0).is_some_and(is_ident_continue) {
-            self.pos += 1;
-        }
-        let text: String = self.chars[start..self.pos].iter().collect();
-        let kind = match text.as_str() {
+    fn identifier(&mut self) -> TokenKind {
+        let name = self.take_while(is_identifier_char);
+        match name.as_str() {
             "true" => TokenKind::Literal(Literal::Boolean(true)),
             "false" => TokenKind::Literal(Literal::Boolean(false)),
-            _ => TokenKind::Identifier(Arc::from(text.as_str())),
-        };
-        self.push(kind, start, self.pos);
+            _ => TokenKind::Identifier(name.into()),
+        }
     }
 }
 
-enum CommentVariety {
-    Line,
-    Doc(DocKind),
-}
-
-fn is_ident_start(c: char) -> bool {
-    c == '_' || c.is_alphabetic()
-}
-
-fn is_ident_continue(c: char) -> bool {
+/// Whether `c` can occur in identifiers, which do not start with ASCII digits.
+pub(crate) fn is_identifier_char(c: char) -> bool {
     c == '_' || c.is_alphanumeric()
 }
 
-fn delimiter_kind(c: char) -> Option<TokenKind> {
-    use DelimiterKind::*;
-    let (kind, open) = match c {
-        '(' => (Parenthesis, true),
-        ')' => (Parenthesis, false),
-        '[' => (Bracket, true),
-        ']' => (Bracket, false),
-        '{' => (Brace, true),
-        '}' => (Brace, false),
+fn delimiter(c: char) -> Option<TokenKind> {
+    Some(match c {
+        '(' => TokenKind::Open(Delimiter::Parenthesis),
+        ')' => TokenKind::Close(Delimiter::Parenthesis),
+        '[' => TokenKind::Open(Delimiter::Bracket),
+        ']' => TokenKind::Close(Delimiter::Bracket),
+        '{' => TokenKind::Open(Delimiter::Brace),
+        '}' => TokenKind::Close(Delimiter::Brace),
         _ => return None,
-    };
-    Some(TokenKind::Delimiter(if open {
-        DelimiterSymbol::Open(kind)
-    } else {
-        DelimiterSymbol::Close(kind)
-    }))
-}
-
-/// Walks the produced token stream and sets the `is_composed` flag on every
-/// punctuation that is immediately followed by another punctuation in the
-/// source — i.e., with no whitespace, comment, or other token between them.
-fn mark_composed(tokens: &mut [Token]) {
-    for i in 0..tokens.len().saturating_sub(1) {
-        // Only consider directly adjacent tokens (no trivia between) where
-        // both sides are punctuation.
-        if let TokenKind::Punctuation(sym) = &tokens[i].kind
-            && tokens[i].end() == tokens[i + 1].start()
-            && let TokenKind::Punctuation(_) = &tokens[i + 1].kind
-        {
-            let composed = PunctuationSymbol::new(sym.kind, true);
-            tokens[i].kind = TokenKind::Punctuation(composed);
-        }
-    }
+    })
 }

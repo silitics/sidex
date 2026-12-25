@@ -4,7 +4,7 @@ description: Generate JSON-shaped types, structural checks, and optional validat
 order: 2
 ---
 
-The TypeScript generator emits type aliases matching the JSON representation. Records use wire field names, and variants become unions selected by their configured tags. Wrappers and primitive opaque types use nominal brands to keep distinct types separate.
+The TypeScript generator emits type aliases matching the JSON representation. Records use wire field names, and variants become unions selected by their configured tags. Wrappers and primitive opaque types use nominal brands to keep distinct types separate. Types whose names are reserved in TypeScript end with `_`.
 
 ## Generate and Import Types
 
@@ -159,4 +159,4 @@ Type mappings use fully qualified Sidex paths:
 
 A mapping changes a generated type expression. It does not add a serializer or make other applications adopt the same wire representation. Checks still verify the Sidex wire representation: mapping `timestamp` to `string` still rejects an invalid timestamp. Map only to types that match the wire representation, such as `string` for `timestamp`, or `is` narrows to a type the value does not have.
 
-Supplying a `types.table` replaces the default mapping table. Include every built-in mapping your model requires. See the [manifest reference](/sidex/docs/reference/manifest/#typescript-backend) before applying a custom table.
+The entries of `types.table` extend the default mappings. See the [manifest reference](/sidex/docs/reference/manifest/#typescript-backend) for all options.

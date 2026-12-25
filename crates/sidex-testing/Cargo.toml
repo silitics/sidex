@@ -1,0 +1,21 @@
+[package]
+name = "sidex-testing"
+description = "Helpers for testing the compiler and the code generators of Sidex."
+version.workspace = true
+publish = false
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sidex-core.workspace = true
+sidex-gen.workspace = true
+tempfile.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

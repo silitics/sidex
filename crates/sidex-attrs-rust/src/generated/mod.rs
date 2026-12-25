@@ -7,7 +7,8 @@ pub mod attrs {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "Restriction on a `pub` visibility — `pub(crate)` or `pub(super)`.\n"]
     #[derive(Clone, Debug)]
@@ -60,7 +61,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for PubVis {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -82,7 +82,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for PubVis {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -116,12 +115,12 @@ pub mod attrs {
         pub typ: ::std::option::Option<::std::string::String>,
         #[doc = "`#[rust(derive(Clone, Debug, ...))]` — extra derives applied to the\ngenerated type. Multiple occurrences accumulate.\n"]
         pub derive: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
-        #[doc = "`#[rust(attr(non_exhaustive))]` — extra Rust attributes applied to\nthe generated type. Multiple occurrences accumulate; nested lists\n(e.g. `attr(serde(transparent))`) are stringified verbatim.\n"]
+        #[doc = "`#[rust(attr(non_exhaustive))]` — extra Rust attributes applied to\nthe generated type. Multiple occurrences accumulate; nested lists\n(e.g. `attr(serde(transparent))`) are converted to text.\n"]
         pub attr: ::std::option::Option<::std::vec::Vec<::std::string::String>>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for TypeAttrs {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::rust::attrs::TypeAttrs" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("typ" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("`#[rust(type = \"::path::To::Type\")]` — emit a type alias to the\nreferenced Rust type instead of generating one.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("type") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("derive" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < :: std :: string :: String , > > ,) . with_docs ("`#[rust(derive(Clone, Debug, ...))]` — extra derives applied to the\ngenerated type. Multiple occurrences accumulate.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("attr" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < :: std :: string :: String , > > ,) . with_docs ("`#[rust(attr(non_exhaustive))]` — extra Rust attributes applied to\nthe generated type. Multiple occurrences accumulate; nested lists\n(e.g. `attr(serde(transparent))`) are stringified verbatim.\n") . optional ()]))) . with_docs ("Rust attributes that may apply to any definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attrs" , args : & [:: sidex :: shape :: Attr :: Assign { path : "plugin" , value : :: sidex :: shape :: AttrValue :: String ("rust") } , :: sidex :: shape :: Attr :: Assign { path : "target" , value : :: sidex :: shape :: AttrValue :: Path ("def") }] } , :: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "rename_all" , value : :: sidex :: shape :: AttrValue :: String ("snake_case") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::rust::attrs::TypeAttrs" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("typ" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("`#[rust(type = \"::path::To::Type\")]` — emit a type alias to the\nreferenced Rust type instead of generating one.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("type") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("derive" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < :: std :: string :: String , > > ,) . with_docs ("`#[rust(derive(Clone, Debug, ...))]` — extra derives applied to the\ngenerated type. Multiple occurrences accumulate.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("attr" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < :: std :: string :: String , > > ,) . with_docs ("`#[rust(attr(non_exhaustive))]` — extra Rust attributes applied to\nthe generated type. Multiple occurrences accumulate; nested lists\n(e.g. `attr(serde(transparent))`) are converted to text.\n") . optional ()]))) . with_docs ("Rust attributes that may apply to any definition.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attrs" , args : & [:: sidex :: shape :: Attr :: Assign { path : "plugin" , value : :: sidex :: shape :: AttrValue :: String ("rust") } , :: sidex :: shape :: Attr :: Assign { path : "target" , value : :: sidex :: shape :: AttrValue :: Path ("def") }] } , :: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "rename_all" , value : :: sidex :: shape :: AttrValue :: String ("snake_case") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for TypeAttrs {
@@ -130,7 +129,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for TypeAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -157,7 +155,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for TypeAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -206,7 +203,7 @@ pub mod attrs {
         pub name: ::std::option::Option<::std::string::String>,
         #[doc = "`#[rust(pub)]` (default) plus `pub(crate)` / `pub(super)` variants.\n"]
         pub is_pub: ::std::option::Option<PubVis>,
-        #[doc = "`#[rust(private)]` — explicitly private (the default for fields, so\nthis is mostly used to override a record-level visibility).\n"]
+        #[doc = "`#[rust(private)]` makes the field private. Fields are public by default.\n"]
         pub is_private: ::std::option::Option<bool>,
         #[doc = "`#[rust(box)]` — wrap the field type in `::std::boxed::Box`.\n"]
         pub is_box: ::std::option::Option<bool>,
@@ -219,7 +216,7 @@ pub mod attrs {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for FieldAttrs {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::rust::attrs::FieldAttrs" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("name" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("`#[rust(name = \"explicit\")]` — override the Rust identifier.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("is_pub" , :: sidex :: shape :: shape_of :: < PubVis > ,) . with_docs ("`#[rust(pub)]` (default) plus `pub(crate)` / `pub(super)` variants.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("pub") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_private" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(private)]` — explicitly private (the default for fields, so\nthis is mostly used to override a record-level visibility).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("private") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_box" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(box)]` — wrap the field type in `::std::boxed::Box`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("box") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_arc" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(arc)]` — wrap the field type in `::std::sync::Arc`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("arc") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_rc" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(rc)]` — wrap the field type in `::std::rc::Rc`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("rc") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("wrap" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("`#[rust(wrap = \"::path::To::Type\")]` — wrap the field type in a\ncustom Rust type.\n") . optional ()]))) . with_docs ("Rust attributes that may apply to a record `field`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attrs" , args : & [:: sidex :: shape :: Attr :: Assign { path : "plugin" , value : :: sidex :: shape :: AttrValue :: String ("rust") } , :: sidex :: shape :: Attr :: Assign { path : "target" , value : :: sidex :: shape :: AttrValue :: Path ("field") }] } , :: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "rename_all" , value : :: sidex :: shape :: AttrValue :: String ("snake_case") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::rust::attrs::FieldAttrs" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("name" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("`#[rust(name = \"explicit\")]` — override the Rust identifier.\n") . optional () , :: sidex :: shape :: FieldShape :: new ("is_pub" , :: sidex :: shape :: shape_of :: < PubVis > ,) . with_docs ("`#[rust(pub)]` (default) plus `pub(crate)` / `pub(super)` variants.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("pub") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_private" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(private)]` makes the field private. Fields are public by default.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("private") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_box" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(box)]` — wrap the field type in `::std::boxed::Box`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("box") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_arc" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(arc)]` — wrap the field type in `::std::sync::Arc`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("arc") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("is_rc" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("`#[rust(rc)]` — wrap the field type in `::std::rc::Rc`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attr" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("rc") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("wrap" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("`#[rust(wrap = \"::path::To::Type\")]` — wrap the field type in a\ncustom Rust type.\n") . optional ()]))) . with_docs ("Rust attributes that may apply to a record `field`.\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attrs" , args : & [:: sidex :: shape :: Attr :: Assign { path : "plugin" , value : :: sidex :: shape :: AttrValue :: String ("rust") } , :: sidex :: shape :: Attr :: Assign { path : "target" , value : :: sidex :: shape :: AttrValue :: Path ("field") }] } , :: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "rename_all" , value : :: sidex :: shape :: AttrValue :: String ("snake_case") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for FieldAttrs {
@@ -228,7 +225,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for FieldAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -275,7 +271,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for FieldAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

@@ -6,7 +6,7 @@
 because JavaScript cannot represent them exactly as numbers. Non-finite floats
 are the strings ``"NaN"``, ``"+Infinity"``, and ``"-Infinity"``. Bytes are
 Base64 strings with padding. Decoding also accepts decimal strings for all
-64-bit integers.
+64-bit integers and Base64 strings without padding.
 """
 
 from __future__ import annotations
@@ -15,8 +15,11 @@ import base64
 import datetime
 import math
 import re
+import struct
 import uuid
-from typing import Annotated, Any, ClassVar, cast
+from collections.abc import Iterable
+from types import ModuleType
+from typing import Annotated, Any, ClassVar, NoReturn, cast
 
 import pydantic
 import pydantic_core
@@ -32,8 +35,32 @@ def inline(**kwargs: Any) -> Any:
     return field
 
 
+def payload(**kwargs: Any) -> Any:
+    """Declare a payload whose type is a type variable.
+
+    It shares the entries of the surrounding object if the type argument is a record.
+    """
+    field: pydantic.fields.FieldInfo = pydantic.Field(**kwargs)
+    field.metadata.append(Payload)
+    return field
+
+
 class Inline:
     """Mark fields that read from and write into their surrounding object."""
+
+
+class Payload:
+    """Mark payloads that are inline if their type is a record."""
+
+
+def _is_inline(field: pydantic.fields.FieldInfo) -> bool:
+    if Inline in field.metadata:
+        return True
+    # Wrappers of records are type aliases, which are not inline.
+    typ = field.annotation
+    return (
+        Payload in field.metadata and isinstance(typ, type) and issubclass(typ, Model)
+    )
 
 
 class Model(pydantic.BaseModel):
@@ -59,7 +86,7 @@ class Model(pydantic.BaseModel):
                 field.serialization_alias or name,
             )
             for name, field in cls.model_fields.items()
-            if Inline in field.metadata
+            if _is_inline(field)
         )
 
     @pydantic.model_validator(mode="before")
@@ -100,6 +127,36 @@ class Model(pydantic.BaseModel):
         return flattened
 
 
+def complete_models(modules: Iterable[ModuleType]) -> None:
+    """Complete the models that refer to other modules or to later definitions."""
+    objects = [value for module in modules for value in vars(module).values()]
+    models = [
+        value
+        for value in objects
+        if isinstance(value, type) and issubclass(value, pydantic.BaseModel)
+    ]
+    # Defining models has already instantiated generic models. Other models only use the
+    # right type arguments if these instances are complete.
+    generic = [
+        model for model in models if model.__pydantic_generic_metadata__["parameters"]
+    ]
+    instances = [model for origin in generic for model in origin.__subclasses__()]
+    for model in [*generic, *instances, *models]:
+        if not model.__pydantic_complete__:
+            model.model_rebuild()
+
+
+class ExternalCase(Model):
+    """Represent the case of an externally tagged variant with a payload."""
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _sidex_single_entry(cls, value: object) -> object:
+        if isinstance(value, dict) and len(value) != 1:
+            raise ValueError("expected a map with a single entry")
+        return value
+
+
 # Fallback cases hold values that select no other case. Values naming another
 # case must not fall back, even if their payloads are invalid.
 
@@ -134,7 +191,7 @@ _MAX_SAFE_INTEGER = 2**53 - 1
 
 def _int64(value: object) -> object:
     if isinstance(value, str):
-        if not re.fullmatch("-?[0-9]+", value):
+        if not re.fullmatch("[+-]?[0-9]+", value):
             raise ValueError("expected an integer or a decimal string")
         return int(value)
     return value
@@ -144,6 +201,21 @@ def _encode_int64(value: object) -> int | str:
     if not isinstance(value, int) or isinstance(value, bool):
         raise pydantic_core.PydanticSerializationUnexpectedValue("expected an integer")
     return value if abs(value) <= _MAX_SAFE_INTEGER else str(value)
+
+
+def _integer_key(
+    value: object, handler: pydantic.ValidatorFunctionWrapHandler
+) -> object:
+    try:
+        return handler(value)
+    except pydantic.ValidationError:
+        if not isinstance(value, str):
+            raise
+        return handler(_int64(value))
+
+
+# JSON represents the keys of maps as strings. Integers parse them.
+IntegerKey = pydantic.WrapValidator(_integer_key)
 
 
 def _float(value: object) -> float | str:
@@ -164,7 +236,7 @@ _NON_FINITE = {
 }
 
 
-def _parse_float(value: object) -> object:
+def _parse_float(value: object, info: pydantic.ValidationInfo) -> object:
     # Only non-finite floats are strings, so that strings select string cases
     # of implicitly tagged variants.
     if isinstance(value, bool):
@@ -176,13 +248,30 @@ def _parse_float(value: object) -> object:
                 "expected a number or one of `NaN`, `+Infinity`, and `-Infinity`"
             )
         return _NON_FINITE[value]
+    if info.mode == "json" and isinstance(value, float) and math.isinf(value):
+        raise ValueError("number out of range")
+    return value
+
+
+def _check_float32(value: float) -> float:
+    try:
+        struct.pack("<f", value)
+    except OverflowError:
+        raise ValueError("number out of range") from None
     return value
 
 
 def _decode_bytes(value: object) -> object:
-    if isinstance(value, str):
-        return base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
-    return value
+    if not isinstance(value, str):
+        return value
+    digits = value.rstrip("=")
+    padding = "=" * (-len(digits) % 4)
+    decoded = base64.b64decode(digits + padding, validate=True)
+    # The bits that the last digit does not use must be zero.
+    is_canonical = base64.b64encode(decoded).decode("ascii") == digits + padding
+    if not is_canonical or len(value) > len(digits + padding):
+        raise ValueError("expected Base64")
+    return decoded
 
 
 def _encode_bytes(value: object) -> str:
@@ -208,7 +297,7 @@ U16 = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0, le=2**16 - 1)]
 
 U32 = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0, le=2**32 - 1)]
 
-Idx = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0)]
+Idx = Annotated[int, pydantic.Strict(), pydantic.Field(ge=0, le=2**64 - 1)]
 
 I64 = Annotated[
     int,
@@ -229,6 +318,7 @@ U64 = Annotated[
 F32 = Annotated[
     float,
     pydantic.BeforeValidator(_parse_float),
+    pydantic.AfterValidator(_check_float32),
     pydantic.PlainSerializer(_float, when_used="json"),
 ]
 
@@ -244,7 +334,27 @@ Bytes = Annotated[
     pydantic.PlainSerializer(_encode_bytes, return_type=str, when_used="json"),
 ]
 
-Uuid = uuid.UUID
+# Pydantic also parses numbers and other formats as UUIDs, timestamps, and dates. Such
+# values must not select their cases of implicitly tagged variants.
+
+
+def _text_format(pattern: str, name: str) -> pydantic.BeforeValidator:
+    regex = re.compile(pattern, re.ASCII)
+
+    def check(value: object) -> object:
+        if isinstance(value, (int, float, bytes)) or (
+            isinstance(value, str) and not regex.fullmatch(value)
+        ):
+            raise ValueError(f"expected {name}")
+        return value
+
+    return pydantic.BeforeValidator(check)
+
+
+Uuid = Annotated[
+    uuid.UUID,
+    _text_format("[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", "a UUID"),
+]
 
 
 class _Timestamp(datetime.datetime):
@@ -253,16 +363,28 @@ class _Timestamp(datetime.datetime):
     _sidex_nanosecond: int
 
 
+# The separators may differ from RFC 3339 like in other languages.
+_TIMESTAMP = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt ]([0-9]{2}:[0-9]{2}:[0-9]{2})"
+    r"(?:[.,]([0-9]{1,9}))?(?:[Zz]|([+-][0-9]{2})(?::?([0-9]{2}))?)"
+)
+
+
 def _parse_timestamp(
     value: object, handler: pydantic.ValidatorFunctionWrapHandler
 ) -> datetime.datetime:
-    parsed: datetime.datetime = handler(value)
-    if not isinstance(value, str):
+    parsed: datetime.datetime
+    if isinstance(value, datetime.datetime):
+        parsed = handler(value)
         return parsed
-    fraction = re.search(r"[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}\.([0-9]+)", value)
-    if fraction and len(fraction[1]) > 9:
-        raise ValueError("timestamp precision exceeds nanoseconds")
-    nanoseconds = int(fraction[1].ljust(9, "0")) if fraction else 0
+    match = _TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError("expected a timestamp")
+    date, time, fraction, hours, minutes = match.groups()
+    nanoseconds = int((fraction or "").ljust(9, "0"))
+    microseconds = nanoseconds // 1000
+    offset = f"{hours or '+00'}:{minutes or '00'}"
+    parsed = handler(f"{date}T{time}.{microseconds:06}{offset}")
     result = _Timestamp(
         parsed.year,
         parsed.month,
@@ -294,6 +416,17 @@ Timestamp = Annotated[
     pydantic.PlainSerializer(_encode_timestamp, return_type=str, when_used="json"),
 ]
 
-Date = datetime.date
+Date = Annotated[
+    datetime.date,
+    _text_format("[0-9]{4}-[0-9]{2}-[0-9]{2}", "a date"),
+]
 
 Json = pydantic.JsonValue
+
+
+def _reject(value: object) -> NoReturn:
+    raise ValueError("the variant has no cases")
+
+
+# Pydantic does not support the type without a validator.
+Never = Annotated[NoReturn, pydantic.PlainValidator(_reject)]

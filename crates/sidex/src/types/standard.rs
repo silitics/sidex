@@ -1,5 +1,6 @@
 //! Built-in types represented by Rust's primitives and standard library.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -13,11 +14,13 @@ use crate::encode::Encode;
 use crate::encode::EncodeError;
 use crate::encode::SeqView;
 use crate::encode::View;
+use crate::shape::OpaqueShape;
 use crate::shape::Scalar;
 use crate::shape::Shape;
 use crate::shape::ShapeKind;
 use crate::shape::Shaped;
 use crate::shape::shape_of;
+use crate::types::JsonValue;
 
 impl_scalar!(bool, "bool", Bool, bool);
 impl_scalar!(i8, "i8", I8, i8);
@@ -190,26 +193,29 @@ impl_pointer!(Box);
 impl_pointer!(Arc);
 impl_pointer!(Rc);
 
+/// The shape of a type at `path` that is represented as a string.
+const fn text_shape(path: &'static str) -> Shape {
+    let shape = OpaqueShape::new().json_types(&[crate::formats::json::Type::String]);
+    Shape::new(path, ShapeKind::Opaque(shape))
+}
+
+/// Encodes a text that the encoded value does not contain.
+fn text_view(text: String) -> View<'static> {
+    View::Json(Cow::Owned(JsonValue::String(text.into())))
+}
+
 /// Implements the traits for a standard library type represented as a string,
 /// using its `Display` and `FromStr` implementations.
 macro_rules! impl_std_text {
     ($($ty:ty => $path:literal,)*) => {
         $(
             impl Shaped for $ty {
-                const SHAPE: &'static Shape = &Shape::new(
-                    $path,
-                    ShapeKind::Opaque(
-                        crate::shape::OpaqueShape::new()
-                            .json_types(&[crate::formats::json::Type::String]),
-                    ),
-                );
+                const SHAPE: &'static Shape = &text_shape($path);
             }
 
             impl Encode for $ty {
                 fn encode(&self) -> View<'_> {
-                    View::Json(std::borrow::Cow::Owned(crate::types::JsonValue::String(
-                        self.to_string().into(),
-                    )))
+                    text_view(self.to_string())
                 }
             }
 
@@ -231,23 +237,14 @@ impl_std_text! {
 
 /// Paths are strings. Paths that are not valid Unicode are encoded lossily.
 impl Shaped for std::path::PathBuf {
-    const SHAPE: &'static Shape = &Shape::new(
-        "::std::path::PathBuf",
-        ShapeKind::Opaque(
-            crate::shape::OpaqueShape::new().json_types(&[crate::formats::json::Type::String]),
-        ),
-    );
+    const SHAPE: &'static Shape = &text_shape("::std::path::PathBuf");
 }
 
 impl Encode for std::path::PathBuf {
     fn encode(&self) -> View<'_> {
         match self.to_str() {
             Some(path) => View::String(path),
-            None => {
-                View::Json(std::borrow::Cow::Owned(crate::types::JsonValue::String(
-                    self.to_string_lossy().into(),
-                )))
-            }
+            None => text_view(self.to_string_lossy().into_owned()),
         }
     }
 }

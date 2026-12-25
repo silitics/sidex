@@ -104,15 +104,15 @@ groups = ["device"]
 
 ## Built-in Types
 
-| Sidex type                         | Rust type                                         |
-| ---------------------------------- | ------------------------------------------------- |
-| `bool`, `f32`, `f64`, integers     | `bool`, `f32`, `f64`, integers; `idx` is `usize` |
-| `string`                           | `sidex_embedded::types::Str<'a>`                  |
-| `bytes`                            | `sidex_embedded::types::Bytes<'a>`                |
-| `[T]`                              | `sidex_embedded::types::Seq<'a, T>`               |
-| `[K: V]`                           | `sidex_embedded::types::Map<'a, K, V>`            |
-| `json`                             | `sidex_embedded::types::Json<'a>`                 |
-| `uuid`, `timestamp`, `date`        | `sidex_embedded::types::Uuid`, `Timestamp`, `Date` |
+| Sidex type                     | Rust type                                          |
+| ------------------------------ | -------------------------------------------------- |
+| `bool`, `f32`, `f64`, integers | `bool`, `f32`, `f64`, integers; `idx` is `usize`   |
+| `string`                       | `sidex_embedded::types::Str<'a>`                   |
+| `bytes`                        | `sidex_embedded::types::Bytes<'a>`                 |
+| `[T]`                          | `sidex_embedded::types::Seq<'a, T>`                |
+| `[K: V]`                       | `sidex_embedded::types::Map<'a, K, V>`             |
+| `json`                         | `sidex_embedded::types::Json<'a>`                  |
+| `uuid`, `timestamp`, `date`    | `sidex_embedded::types::Uuid`, `Timestamp`, `Date` |
 
 Keys of maps may be strings, integers, UUIDs, timestamps, dates, and wrappers of them. Maps keep entries with duplicate keys, and `Map::get` returns the value of the last one.
 
@@ -138,4 +138,6 @@ The type must be `Copy` and implement `Decode<'a>` and `Encode`, and `MapKey<'a>
 - Fields are always public. Of the `rust` attributes, only `#[rust(name = "...")]` takes effect. `type`, `derive`, `attr`, and the visibility attributes are ignored.
 - Recursive types need a sequence or map between a type and itself. The indirection attributes `box`, `arc`, `rc`, and `wrap` are errors.
 - Decoding always ignores unknown fields.
+- Timestamps and dates follow RFC 3339. The `sidex` crate also reads other forms of ISO 8601, such as `20261012T083000Z`, and annotations like `[UTC]`.
+- Numbers in `json` values keep their text, so `1e400` stays valid. The `sidex` crate rejects it because no 64-bit number represents it.
 - Errors report the byte offset of the offending value instead of its path.

@@ -1,0 +1,39 @@
+---
+source: crates/sidex-fmt/tests/format.rs
+expression: "format(\"\n// Before the schema documentation.\n//! Schema documentation.\n// After the schema documentation.\n\n// Before imports.\n\n// Before the second import.\nimport b\nimport a // After the first import.\n\n// Before a record.\n/// Documentation.\n// After the documentation.\n#[attr]\n// After the attribute.\nrecord Foo { // At the start of the block.\n\n    // Before a section.\n\n    /// Field documentation.\n    // Before a field.\n    a: int, // At the end of a field.\n    b: int\n\n\n    // At the end of the block.\n\n} // At the end of the record.\nopaque Bar\n// Without blank line before.\nopaque Baz\nrecord Empty {\n    // In an empty block.\n}\n\n/* At the end\n     of the schema. */\n\")"
+---
+// Before the schema documentation.
+//! Schema documentation.
+// After the schema documentation.
+
+// Before imports.
+
+import a // After the first import.
+// Before the second import.
+import b
+
+// Before a record.
+/// Documentation.
+// After the documentation.
+#[attr]
+// After the attribute.
+record Foo { // At the start of the block.
+    // Before a section.
+
+    /// Field documentation.
+    // Before a field.
+    a: int, // At the end of a field.
+    b: int,
+
+    // At the end of the block.
+} // At the end of the record.
+opaque Bar
+
+// Without blank line before.
+opaque Baz
+record Empty {
+    // In an empty block.
+}
+
+/* At the end
+     of the schema. */

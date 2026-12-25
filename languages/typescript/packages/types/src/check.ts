@@ -1,4 +1,9 @@
-/** Structural checks for Sidex's JSON representation. */
+/**
+ * Structural checks for Sidex's JSON representation.
+ *
+ * @module
+ */
+
 import * as builtins from "./builtins.js"
 
 /** A segment in a JSON path. */
@@ -46,7 +51,16 @@ export interface CheckError {
 
 /** All structural errors. An empty report means the representation is valid. */
 export class CheckReport {
-  constructor(private readonly failures: CheckError[] = []) {}
+  constructor(
+    private readonly failures: CheckError[] = [],
+    /**
+     * Objects that contain the value being checked, with their depth. Checks use
+     * them to detect cycles.
+     *
+     * @internal
+     */
+    readonly ancestors: Map<object, number> = new Map(),
+  ) {}
   get errors(): readonly CheckError[] {
     return this.failures
   }
@@ -71,7 +85,7 @@ export class CheckReport {
 
 /** Runtime evidence for a type, also used as an argument to generic checks. */
 export interface Checker<T> {
-  /** Whether the Sidex payload has a record shape (including aliases and wrappers). */
+  /** Whether the type is a record or an alias of one, but not a wrapper. */
   isRecord(): boolean
   is(value: unknown): value is T
   check(value: unknown, path?: Path): CheckReport
@@ -96,8 +110,7 @@ export function checker<T>(resolve: () => Check): Checker<T> {
       resolved(value, path, report, key)
       return
     }
-    const ancestors = active.get(report) ?? new Map<object, number>()
-    active.set(report, ancestors)
+    const { ancestors } = report
     const previous = ancestors.get(value)
     const depth = path.segments.length
     if (previous !== undefined) {
@@ -106,6 +119,8 @@ export function checker<T>(resolve: () => Check): Checker<T> {
       resolved(value, path, report, key)
       return
     }
+    if (ancestors.size >= builtins.MAX_DEPTH)
+      return fail(report, path, "type", "Value is nested too deeply.")
     ancestors.set(value, depth)
     try {
       resolved(value, path, report, key)
@@ -137,6 +152,11 @@ export function lazy(resolve: () => Checker<unknown>): Check {
       resolve().checkAt(value, path, report, key),
     { isRecord: () => resolve().isRecord() },
   )
+}
+
+/** Checks a wrapped value, which is not a record even if the wrapped type is one. */
+export function wrapper(check: Check): Check {
+  return (value, path, report, key) => check(value, path, report, key)
 }
 
 /** Checks one scalar using its existing built-in guard. */
@@ -212,65 +232,74 @@ export function variant(
   cases: readonly Case[],
   fallback: Check | null = null,
 ): Check {
+  const select = {
+    external: () => external(cases),
+    internal: () => tagged(tag, cases),
+    adjacent: () => tagged(tag, cases),
+    implicit: () => implicit(cases, fallback),
+  }[mode]()
   return (value, path, report, key) => {
     if (key) return fail(report, path, "key", "Variants cannot be map keys.")
-    const unselected = (reject: () => void): void =>
-      fallback === null ? reject() : fallback(value, path, report, false)
-    if (mode === "implicit") {
-      const failures = new CheckReport()
-      const matches = (payload: Check): boolean => {
-        const attempt = new CheckReport()
-        if (active.has(report)) active.set(attempt, active.get(report)!)
-        payload(value, path, attempt, false)
-        failures.merge(attempt)
-        return attempt.isOk()
-      }
-      for (const [name, payload] of cases)
-        if (payload === null ? value === name : matches(payload)) return
-      if (fallback !== null && matches(fallback)) return
-      fail(report, path, "case", "No variant case matches.")
-      report.merge(failures)
-      return
+    const selected = select(value, path, report)
+    if (typeof selected === "function") {
+      if (fallback === null) selected()
+      else fallback(value, path, report, false)
     }
-    if (mode === "external") {
-      if (typeof value === "string") {
-        const selected = cases.find(([name]) => name === value)
-        if (selected?.[1] === null) return
-        const reject = () =>
-          fail(report, path, "case", "Expected a case without a payload.")
-        return selected ? reject() : unselected(reject)
-      }
-      if (!isObject(value) || Object.keys(value).length !== 1)
-        return unselected(() =>
-          fail(
-            report,
-            path,
-            "type",
-            "Expected a case name or an object with one entry.",
-          ),
-        )
-      const name = Object.keys(value)[0]!
-      const selected = cases.find(([caseName]) => caseName === name)
-      if (!selected)
-        return unselected(() =>
-          fail(report, path, "case", "Expected a case with a payload."),
-        )
-      if (selected[1] === null)
-        return fail(report, path, "case", "Expected a case with a payload.")
-      selected[1](value[name], path.key(name), report, false)
-      return
+  }
+}
+
+/**
+ * Checks the case that a value selects.
+ *
+ * Returns a function that reports the error if the value does not select any
+ * case, so that the fallback case can be used instead.
+ */
+type Select = (
+  value: unknown,
+  path: Path,
+  report: CheckReport,
+) => (() => void) | void
+
+/** Checks `"Case"` and `{"Case": payload}`. */
+function external(cases: readonly Case[]): Select {
+  return (value, path, report) => {
+    if (typeof value === "string") {
+      const selected = cases.find(([name]) => name === value)
+      if (selected?.[1] === null) return
+      const reject = () =>
+        fail(report, path, "case", "Expected a case without a payload.")
+      return selected ? reject() : reject
     }
+    if (!isObject(value) || Object.keys(value).length !== 1)
+      return () =>
+        fail(
+          report,
+          path,
+          "type",
+          "Expected a case name or an object with one entry.",
+        )
+    const name = Object.keys(value)[0]!
+    const selected = cases.find(([caseName]) => caseName === name)
+    const reject = () =>
+      fail(report, path, "case", "Expected a case with a payload.")
+    if (!selected) return reject
+    if (selected[1] === null) return reject()
+    selected[1](value[name], path.key(name), report, false)
+  }
+}
+
+/** Checks `{"tag": "Case", …}`, whose payload may have its own content field. */
+function tagged(tag: string, cases: readonly Case[]): Select {
+  return (value, path, report) => {
     if (!isObject(value))
-      return unselected(() => fail(report, path, "type", "Expected an object."))
+      return () => fail(report, path, "type", "Expected an object.")
     if (!hasOwn(value, tag))
-      return unselected(() =>
-        fail(report, path.key(tag), "missing", `Missing field '${tag}'.`),
-      )
+      return () =>
+        fail(report, path.key(tag), "missing", `Missing field '${tag}'.`)
     const selected = cases.find(([name]) => name === value[tag])
     if (!selected)
-      return unselected(() =>
-        fail(report, path.key(tag), "case", "Expected a known variant tag."),
-      )
+      return () =>
+        fail(report, path.key(tag), "case", "Expected a known variant tag.")
     const [, payload, contentSpec] = selected
     if (payload === null) return
     const content =
@@ -286,16 +315,39 @@ export function variant(
   }
 }
 
+/** Checks that a value matches the payload of any case. */
+function implicit(cases: readonly Case[], fallback: Check | null): Select {
+  return (value, path, report) => {
+    const failures = new CheckReport()
+    const matches = (payload: Check): boolean => {
+      const attempt = new CheckReport([], report.ancestors)
+      payload(value, path, attempt, false)
+      failures.merge(attempt)
+      return attempt.isOk()
+    }
+    for (const [name, payload] of cases)
+      if (payload === null ? value === name : matches(payload)) return
+    if (fallback !== null && matches(fallback)) return
+    fail(report, path, "case", "No variant case matches.")
+    report.merge(failures)
+  }
+}
+
 /** Checks an opaque JSON shape, including JSON-only values within containers. */
 export function jsonShape(shapes: readonly string[]): Check {
-  return scalar(shapes.join(" or "), (value) => {
+  return (value, path, report, key) => {
     const kind =
       value === null ? "null" : Array.isArray(value) ? "array" : typeof value
-    return (
-      (shapes.includes("any") || shapes.includes(kind)) &&
-      builtins.Json.is(value)
-    )
-  })
+    const hasShape = shapes.includes("any") || shapes.includes(kind)
+    // Checkers add the value that they check themselves.
+    const { ancestors } = report
+    const isAdded = ancestors.has(value as object)
+    const depth = isAdded ? ancestors.size - 1 : ancestors.size
+    scalar(
+      shapes.join(" or "),
+      (value) => hasShape && builtins.Json.is(value, depth),
+    )(value, path, report, key)
+  }
 }
 
 /** Checks a built-in's wire representation independently of type mappings. */
@@ -304,15 +356,16 @@ export function builtin(name: string): Check {
   const guard = scalarGuards[name]!
   if (["bool", "f32", "f64"].includes(name))
     return scalar(name, guard, () => false)
-  const range = integerRanges[name]
+  const integer = integers[name]
+  if (integer === undefined) return scalar(name, guard)
+  const min = BigInt(integer.MIN)
+  const max = BigInt(integer.MAX)
   return scalar(
     name,
     guard,
-    range ? (value) => integerKey(value, ...range) : guard,
+    (value) => typeof value === "string" && builtins.isDecimal(value, min, max),
   )
 }
-
-const active = new WeakMap<CheckReport, Map<object, number>>()
 
 const scalarGuards: Record<string, (value: unknown) => boolean> = {
   string: builtins.String.is,
@@ -333,29 +386,28 @@ const scalarGuards: Record<string, (value: unknown) => boolean> = {
   timestamp: builtins.Timestamp.is,
   date: builtins.Date.is,
 }
-const integerRanges: Record<string, readonly [bigint, bigint]> = {
-  i8: [-128n, 127n],
-  i16: [-32768n, 32767n],
-  i32: [-2147483648n, 2147483647n],
-  i64: [-(2n ** 63n), 2n ** 63n - 1n],
-  u8: [0n, 255n],
-  u16: [0n, 65535n],
-  u32: [0n, 4294967295n],
-  u64: [0n, 2n ** 64n - 1n],
-  idx: [0n, 2n ** 64n - 1n],
+
+/** Built-in integer types, whose map keys are decimal strings. */
+const integers: Record<
+  string,
+  { readonly MIN: number | string; readonly MAX: number | string }
+> = {
+  i8: builtins.I8,
+  i16: builtins.I16,
+  i32: builtins.I32,
+  i64: builtins.I64,
+  u8: builtins.U8,
+  u16: builtins.U16,
+  u32: builtins.U32,
+  u64: builtins.U64,
+  idx: builtins.U64,
 }
-function integerKey(value: unknown, min: bigint, max: bigint): boolean {
-  if (
-    typeof value !== "string" ||
-    !(min < 0n ? /^[+-]?[0-9]+$/ : /^\+?[0-9]+$/).test(value)
-  )
-    return false
-  const integer = BigInt(value)
-  return min <= integer && integer <= max
-}
+
 function hasOwn(value: object, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, name)
 }
+
+/** Whether a value is a plain object, like those that `JSON.parse` returns. */
 function isObject(value: unknown): value is Record<string, unknown> {
   return (
     value !== null &&
@@ -365,6 +417,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
       Object.getPrototypeOf(value) === null)
   )
 }
+
+/** Adds an error to a report. */
 function fail(
   report: CheckReport,
   path: Path,

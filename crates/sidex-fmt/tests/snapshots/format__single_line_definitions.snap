@@ -1,0 +1,8 @@
+---
+source: crates/sidex-fmt/tests/format.rs
+expression: "format(\"\nalias Foo : ::core::builtins::idx\nwrapper Bar:[string:u8]\nopaque Baz\nrecord Empty {\n}\n\")"
+---
+alias Foo: ::core::builtins::idx
+wrapper Bar: [string: u8]
+opaque Baz
+record Empty {}

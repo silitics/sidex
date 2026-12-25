@@ -1,29 +1,53 @@
+#![doc = include_str!("../README.md")]
+//!
+//! [`TsGenerator`] writes one module per schema and an `index.ts` that exports
+//! them. For each definition, a module contains a type and a constant of the same
+//! name with functions operating on the type. [`plugins`] contribute to both. The
+//! plugin [`plugins::types::Types`] is always active. The bundle's [`Config`]
+//! enables others by name, and [`TsGenerator::with_plugin`] adds custom ones.
+
+mod check;
+pub mod config;
+pub mod context;
+mod jsdoc;
+pub mod plugins;
+mod type_expr;
+mod variant;
+
 use std::sync::Arc;
 
-use config::Config;
-use context::BundleCtx;
-use context::SchemaCtx;
-use plugins::Plugin;
 use sidex_codegen::Code;
 use sidex_codegen::quote;
 use sidex_gen::Generator;
-use sidex_gen::diagnostics;
+use sidex_gen::Job;
+use sidex_gen::diagnostics::Diagnostic;
+use sidex_gen::diagnostics::Result;
 
-pub mod config;
-pub mod context;
-pub mod plugins;
+use crate::config::Config;
+use crate::context::BundleCtx;
+use crate::context::SchemaCtx;
+use crate::plugins::Plugin;
+pub use crate::type_expr::TypeExpr;
+use crate::type_expr::ts_ident;
 
 /// Implements [`Generator`] for TypeScript.
 #[derive(Clone)]
 pub struct TsGenerator {
-    plugins: Vec<Arc<dyn 'static + Plugin + Sync>>,
+    plugins: Vec<Arc<dyn Plugin + Sync>>,
 }
 
 impl TsGenerator {
+    /// Creates a generator for types and their checks.
     pub fn new() -> Self {
         Self {
             plugins: vec![Arc::new(plugins::types::Types)],
         }
+    }
+
+    /// Adds a plugin that is active independently of the configuration.
+    pub fn with_plugin(mut self, plugin: Arc<dyn Plugin + Sync>) -> Self {
+        self.plugins.push(plugin);
+        self
     }
 }
 
@@ -34,88 +58,79 @@ impl Default for TsGenerator {
 }
 
 impl Generator for TsGenerator {
-    fn generate(&self, job: sidex_gen::Job) -> sidex_gen::diagnostics::Result<()> {
-        let cfg = serde_json::from_value::<Option<Config>>(job.config.clone())
-            .unwrap()
-            .unwrap_or_default();
-
-        let mut generator = self.clone();
-        let all_plugins = plugins::plugins();
-        for plugin_name in &cfg.plugins {
-            if let Some(plugin) = all_plugins.get(plugin_name) {
-                generator.plugins.push(plugin.clone());
-            }
+    fn generate(&self, job: Job) -> Result<()> {
+        let config = job.parse_config::<Config>("ts")?;
+        let mut plugins = self.plugins.clone();
+        for name in &config.plugins {
+            let plugin = plugins::get(name).ok_or_else(|| {
+                Box::new(Diagnostic::error(format!(
+                    "Unknown TypeScript plugin `{name}`."
+                )))
+            })?;
+            plugins.push(plugin);
         }
-
         let bundle_ctx = BundleCtx {
-            cfg: &cfg,
+            cfg: &config,
             unit: job.unit,
             bundle_idx: job.bundle,
             bundle: &job.unit[job.bundle],
         };
-
-        let index_parts: Vec<Code> = generator
-            .plugins
-            .iter()
-            .map(|plugin| plugin.visit_bundle(&bundle_ctx))
-            .collect::<Result<Vec<_>, _>>()?;
-        let index = quote!("@(@index_parts)*").to_string();
-        std::fs::write(job.output.join("index.ts"), index)?;
+        bundle_ctx.check_external_modules()?;
+        let index = collect(&plugins, |plugin| plugin.visit_bundle(&bundle_ctx))?;
+        let index = quote!("@(@index)*").to_string();
+        job.write_file("index.ts", &index)?;
 
         for (schema_idx, schema) in job.unit.schemas_of(job.bundle) {
-            let schema_ctx = SchemaCtx {
+            let ctx = SchemaCtx {
                 bundle_ctx: bundle_ctx.clone(),
                 schema_idx,
                 schema,
             };
-            let preambles: Vec<Code> = generator
-                .plugins
-                .iter()
-                .map(|plugin| plugin.visit_schema(&schema_ctx))
-                .collect::<Result<Vec<_>, _>>()?;
-
-            let defs: Vec<Code> = job
-                .unit
-                .defs_of(schema_idx)
-                .map(|(_, def)| {
-                    let parts = generator
-                        .plugins
-                        .iter()
-                        .map(|plugin| plugin.visit_def(&schema_ctx, def))
-                        .collect::<diagnostics::Result<Vec<Code>>>()?;
-                    let members = generator
-                        .plugins
-                        .iter()
-                        .map(|plugin| plugin.visit_def_value(&schema_ctx, def))
-                        .collect::<diagnostics::Result<Vec<Code>>>()?;
-                    let name = def.name.as_str();
-                    Ok(quote!(
-                        r#"
-                        @(@parts)*
-
-                        export const @name = {
-                            @(@members)*
-                        };
-
-                        "#
-                    ))
-                })
-                .collect::<diagnostics::Result<Vec<_>>>()?;
-
-            let source = quote!(
-                r#"
-                // DO NOT EDIT! This file is autogenerated.
-                /* eslint-disable */
-
-                @(@preambles)*
-                @(@defs)*
-                "#
-            )
-            .to_string();
-
-            std::fs::write(job.output.join(format!("{}.ts", schema.name)), source)?;
+            let source = generate_schema(&ctx, &plugins)?.to_string();
+            job.write_file(&format!("{}.ts", schema.name), &source)?;
         }
-
         Ok(())
     }
+}
+
+/// Generates the module of a schema.
+fn generate_schema(ctx: &SchemaCtx, plugins: &[Arc<dyn Plugin + Sync>]) -> Result<Code> {
+    let preamble = collect(plugins, |plugin| plugin.visit_schema(ctx))?;
+    let defs = ctx
+        .bundle_ctx
+        .unit
+        .defs_of(ctx.schema_idx)
+        .map(|(_, def)| {
+            let name = ts_ident(def.name.as_str());
+            let items = collect(plugins, |plugin| plugin.visit_def(ctx, def))?;
+            let members = collect(plugins, |plugin| plugin.visit_def_value(ctx, def))?;
+            Ok(quote!(
+                r#"
+                @(@items)*
+
+                export const @name = {
+                    @(@members)*
+                };
+
+                "#
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(quote!(
+        r#"
+        // DO NOT EDIT! This file is autogenerated.
+        /* eslint-disable */
+
+        @(@preamble)*
+        @(@defs)*
+        "#
+    ))
+}
+
+/// Collects the code that the plugins contribute.
+fn collect(
+    plugins: &[Arc<dyn Plugin + Sync>],
+    visit: impl Fn(&dyn Plugin) -> Result<Code>,
+) -> Result<Vec<Code>> {
+    plugins.iter().map(|plugin| visit(&**plugin)).collect()
 }

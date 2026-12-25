@@ -1,17 +1,7 @@
 # Sidex: Fuzz
 
-This crate is part of [Sidex](https://oss.silitics.com/sidex/). It generates
-random JSON instances conforming to a Sidex type's canonical JSON shape, as
-defined by the type's `#[json(...)]` attributes.
+This crate is part of [Sidex](https://oss.silitics.com/sidex/). It generates random JSON values of Sidex types. The values have the JSON representation that the `#[json(...)]` attributes of the types define.
 
-The generator is deterministic given a seed: the same `(IR, type, seed)` tuple
-always produces the same JSON value. Generation is recorded as a *choice
-sequence* of `u64`s drawn from a seeded ChaCha8 PRNG, which a future shrinker
-can reduce to minimize counterexamples.
+The generator is deterministic. The same type and seed always produce the same value, so a test can report a seed instead of the value that made it fail.
 
-## Use cases
-
-- Conformance testing: feed generated samples through Rust/TS/Py round-trip
-  harnesses and assert canonical-JSON equality.
-- Example fixtures and documentation snippets.
-- Default-value synthesis for types whose JSON shape is otherwise unbounded.
+The command `sidex json generate` uses this crate to generate test data and examples. Conformance tests check that the implementations for different languages read the same values.

@@ -12,15 +12,18 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def _build_sidex():
-    """Build the sidex CLI binary and return its path."""
-    subprocess.run(
-        ["cargo", "build", "--bin", "sidex"],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-    )
-    return REPO_ROOT / "target" / "debug" / "sidex"
+def _cargo(*args):
+    """Run Cargo in the repository and return its output."""
+    return subprocess.run(
+        ["cargo", *args], cwd=REPO_ROOT, check=True, capture_output=True
+    ).stdout
+
+
+def _build(*args):
+    """Build a target of the workspace and return the directory with the result."""
+    _cargo("build", "--locked", *args)
+    metadata = _cargo("metadata", "--locked", "--no-deps", "--format-version", "1")
+    return Path(json.loads(metadata)["target_directory"]) / "debug"
 
 
 def _generate(sidex_bin: Path, bundle_dir: Path, output_dir: Path):
@@ -49,21 +52,10 @@ def _import_package(name: str, path: Path):
 @pytest.fixture(scope="session")
 def rust_roundtrip():
     """Read Python's output with generated Rust types and encode it again."""
-    subprocess.run(
-        [
-            "cargo",
-            "build",
-            "-p",
-            "sidex-serde-tests",
-            "--example",
-            "python_roundtrip",
-            "--locked",
-        ],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
+    binary = (
+        _build("-p", "sidex-serde-tests", "--example", "python_roundtrip")
+        / "examples/python_roundtrip"
     )
-    binary = REPO_ROOT / "target/debug/examples/python_roundtrip"
 
     def run(typ, text):
         result = subprocess.run(
@@ -77,7 +69,7 @@ def rust_roundtrip():
 @pytest.fixture(scope="session")
 def sidex_bin():
     """Build the sidex CLI once per test session."""
-    return _build_sidex()
+    return _build("--bin", "sidex") / "sidex"
 
 
 @pytest.fixture(scope="session")

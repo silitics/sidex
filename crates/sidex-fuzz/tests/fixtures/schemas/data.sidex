@@ -58,3 +58,29 @@ record BigInts {
     s: i64,
     u: u64,
 }
+
+// Every case has a payload, and only one of them ends the recursion.
+variant Tree {
+    Both: Pair<Tree, Tree>,
+    Leaf: Pair<bool, bool>,
+}
+
+record Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+record Endless {
+    next: Endless,
+}
+
+record WithoutEndless {
+    items: [Endless],
+    next?: Endless,
+}
+
+wrapper UserId: u32
+
+record KeyedByUserId {
+    items: [UserId: bool],
+}

@@ -1,6 +1,8 @@
 //! Rendering of diagnostics and reports with [Ariadne][ariadne].
 
 use std::collections::HashMap;
+use std::fmt;
+use std::io;
 
 use sidex_ir as ir;
 
@@ -11,13 +13,13 @@ use crate::Severity;
 type SourceId = Option<ir::SourceIdx>;
 
 /// A source cache for Ariadne backed by a slice of [`ir::Source`].
-pub(crate) struct Cache<'s> {
+pub struct Cache<'s> {
     sources: &'s [ir::Source],
     cache: HashMap<SourceId, ariadne::Source>,
 }
 
 impl<'s> Cache<'s> {
-    pub(crate) fn new(sources: &'s [ir::Source]) -> Self {
+    pub fn new(sources: &'s [ir::Source]) -> Self {
         Self {
             sources,
             cache: HashMap::new(),
@@ -26,27 +28,16 @@ impl<'s> Cache<'s> {
 }
 
 impl ariadne::Cache<SourceId> for Cache<'_> {
-    fn fetch(&mut self, id: &SourceId) -> Result<&ariadne::Source, Box<dyn std::fmt::Debug + '_>> {
+    fn fetch(&mut self, id: &SourceId) -> Result<&ariadne::Source, Box<dyn fmt::Debug + '_>> {
         Ok(self.cache.entry(*id).or_insert_with(|| {
-            match id {
-                Some(idx) => {
-                    ariadne::Source::from(self.sources[idx.idx()].text.as_deref().unwrap_or(""))
-                }
-                None => ariadne::Source::from(""),
-            }
+            let text = id.and_then(|idx| self.sources[idx.idx()].text.as_deref());
+            ariadne::Source::from(text.unwrap_or_default())
         }))
     }
 
-    fn display<'a>(&self, id: &'a SourceId) -> Option<Box<dyn std::fmt::Display + 'a>> {
-        match id {
-            Some(idx) => {
-                match &self.sources[idx.idx()].origin {
-                    Some(origin) => Some(Box::new(origin.clone())),
-                    None => None,
-                }
-            }
-            None => None,
-        }
+    fn display<'a>(&self, id: &'a SourceId) -> Option<Box<dyn fmt::Display + 'a>> {
+        let origin = self.sources[id.as_ref()?.idx()].origin.clone()?;
+        Some(Box::new(origin))
     }
 }
 
@@ -56,7 +47,7 @@ struct Span {
     src: SourceId,
     /// The first character of the span.
     start: usize,
-    /// The last character of the span.
+    /// The position after the last character of the span.
     end: usize,
 }
 
@@ -98,12 +89,12 @@ fn to_report_kind(severity: Severity) -> ariadne::ReportKind {
 }
 
 /// Renders a diagnostic to the given *writer* using the given *cache*.
-pub(crate) fn render<W: std::io::Write>(
+pub fn render<W: io::Write>(
     cache: &mut Cache<'_>,
     diagnostic: &Diagnostic,
+    has_color: bool,
     mut writer: W,
-) -> std::io::Result<()> {
-    // 1️⃣ Print the main part of the diagnostic with Ariadne.
+) -> io::Result<()> {
     let src_id = diagnostic.span.as_ref().map(|span| span.src);
     let offset = diagnostic
         .span
@@ -111,38 +102,22 @@ pub(crate) fn render<W: std::io::Write>(
         .map(|span| span.start)
         .unwrap_or_default();
     let mut builder =
-        ariadne::Report::<Span>::build(to_report_kind(diagnostic.severity), src_id, offset);
+        ariadne::Report::<Span>::build(to_report_kind(diagnostic.severity), src_id, offset)
+            .with_config(ariadne::Config::default().with_color(has_color));
     builder.set_message(diagnostic.message());
     builder.add_labels(diagnostic.labels.iter().map(|label| {
         ariadne::Label::new(label.span().clone().into()).with_message(&label.message)
     }));
+    if diagnostic.labels.is_empty()
+        && let Some(span) = &diagnostic.span
+    {
+        // Without any label, the location would not be shown.
+        builder.add_label(ariadne::Label::new(span.clone().into()));
+    }
     if let Some(help) = &diagnostic.help {
         builder.set_help(help);
     }
     builder.finish().write(cache, &mut writer)?;
 
-    // 2️⃣ Print the associated errors.
-    if !diagnostic.errors.is_empty() {
-        write!(writer, "\nAssociated Errors:")?;
-        for (idx, error) in diagnostic.errors().enumerate() {
-            write!(writer, "\n   {idx}: {error}")?;
-        }
-        write!(writer, "\n\n")?;
-    }
-
-    // 3️⃣ Print where Sidex created the diagnostic, which helps debugging Sidex.
-    if cfg!(debug_assertions) {
-        write!(
-            writer,
-            "\nCreated At:\n   {}:{}:{}\n",
-            diagnostic.created_at.file(),
-            diagnostic.created_at.line(),
-            diagnostic.created_at.column()
-        )?;
-    }
-
-    // Separate the diagnostic from the next one.
-    writeln!(writer)?;
-
-    Ok(())
+    writeln!(writer)
 }

@@ -96,19 +96,12 @@ for (const [name, helper, min, max] of [
   })
 }
 
-for (const [name, helper] of [
-  ["F32", F32],
-  ["F64", F64],
-] as readonly [string, Float<F32 | F64>][]) {
+for (const [name, helper, max] of [
+  ["F32", F32, 3.4028234663852886e38],
+  ["F64", F64, Number.MAX_VALUE],
+] as readonly [string, Float<F32 | F64>, number][]) {
   test(`${name} converts finite numbers and all accepted non-finite strings`, () => {
-    for (const value of [
-      0,
-      -0,
-      0.5,
-      -1.25,
-      Number.MIN_VALUE,
-      Number.MAX_VALUE,
-    ]) {
+    for (const value of [0, -0, 0.5, -1.25, Number.MIN_VALUE, max]) {
       assert.equal(helper.is(value), true)
       assert.equal(helper.fromNumber(value), value)
       assert.equal(helper.toNumber(helper.fromNumber(value)), value)
@@ -124,6 +117,8 @@ for (const [name, helper] of [
       assert.equal(helper.toNumber(encoded), number)
       assert.equal(helper.is(number), false)
     }
+    assert.equal(F32.is(3.5e38), false)
+    assert.equal(F32.fromNumber(-3.5e38), "-Infinity")
     const unsignedInfinity = "Infinity"
     assert.ok(helper.is(unsignedInfinity))
     assert.equal(helper.toNumber(unsignedInfinity), Infinity)
@@ -202,6 +197,13 @@ test("Timestamp converts offsets to UTC and documents millisecond precision", (t
     ).toISOString(),
     "2026-10-12T08:30:00.123Z",
   )
+  for (const [value, expected] of [
+    ["2016-12-31T23:59:60Z", "2016-12-31T23:59:59.000Z"],
+    ["2026-10-12 10:30Z[UTC]", "2026-10-12T10:30:00.000Z"],
+    ["1969-12-31T23:59:59.9999Z", "1969-12-31T23:59:59.999Z"],
+  ])
+    assert.equal(Timestamp.toDate(value as never).toISOString(), expected)
+  assert.throws(() => Timestamp.toDate("yesterday" as never), TypeError)
   assert.throws(() => Timestamp.fromDate(new globalThis.Date(NaN)), RangeError)
   t.mock.timers.enable({ apis: ["Date"], now: instant.getTime() })
   assert.equal(Timestamp.now(), encoded)

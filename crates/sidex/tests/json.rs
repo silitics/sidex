@@ -103,6 +103,26 @@ fn non_finite_floats() {
     assert!(json::to_value(&f64::NAN).unwrap() == parse(r#""NaN""#));
 }
 
+/// Finite numbers do not become infinite 32-bit floats.
+#[test]
+fn f32_range() {
+    assert_eq!(json::from_str::<f32>("3.4028235e38").unwrap(), f32::MAX);
+    assert_eq!(
+        json::from_str::<f32>(r#""Infinity""#).unwrap(),
+        f32::INFINITY
+    );
+    json::from_str::<f32>("3.5e38").unwrap_err();
+}
+
+/// With its feature `arbitrary_precision`, `serde_json` represents numbers as maps.
+#[test]
+fn arbitrary_precision_numbers() {
+    let number = |text| format!(r#"{{ "$serde_json::private::Number": "{text}" }}"#);
+    assert_eq!(json::from_str::<u64>(&number("42")).unwrap(), 42);
+    assert_eq!(json::from_str::<f64>(&number("1.5e3")).unwrap(), 1500.0);
+    json::from_str::<f64>(&number("1e999")).unwrap_err();
+}
+
 /// Decoding accepts the alternative inputs listed in the representation.
 #[test]
 fn lenient_inputs() {
@@ -180,6 +200,48 @@ fn inline_fields() {
             }),
         },
         r#"{"name":"home","x":1,"y":2}"#,
+    );
+}
+
+/// Wrapper of a record.
+#[derive(Debug, PartialEq)]
+pub struct WrappedPoint(Point);
+
+impl Shaped for WrappedPoint {
+    const SHAPE: &'static Shape = &Shape::new(
+        "::tests::WrappedPoint",
+        ShapeKind::Wrapper(shape_of::<Point>),
+    );
+}
+
+impl Encode for WrappedPoint {
+    fn encode(&self) -> View<'_> {
+        self.0.encode()
+    }
+}
+
+impl Decode for WrappedPoint {
+    fn decode(decoder: &mut dyn Decoder) -> Result<Self, DecodeError> {
+        Point::decode(decoder).map(Self)
+    }
+}
+
+record!(Marker {
+    name: String;
+    position: WrappedPoint => .json_inline();
+});
+
+/// Inline wrappers of records are treated like the records themselves.
+#[test]
+fn inline_wrappers() {
+    let text = r#"{"name":"home","x":1,"y":2}"#;
+    let marker: Marker = json::from_value_strict(&parse(text)).unwrap();
+    assert_roundtrip(&marker, text);
+    let error = json::from_value_strict::<Marker>(&parse(r#"{"name":"home","x":1,"y":2,"z":3}"#));
+    assert!(error.unwrap_err().is_unknown_field());
+    assert_eq!(
+        json::schema(Marker::SHAPE).get("required"),
+        json::schema(Located::SHAPE).get("required"),
     );
 }
 
@@ -296,6 +358,28 @@ fn schemas() {
     assert_eq!(
         sidex::formats::json::to_string(&alternatives[1]).unwrap(),
         r#"{"type":"object","properties":{"tag":{"const":"Named"},"content":{"type":"string"}},"required":["tag","content"]}"#
+    );
+}
+
+/// Wrapper that contains itself.
+struct Tree;
+
+impl Shaped for Tree {
+    const SHAPE: &'static Shape = &Shape::new(
+        "::tests::Tree",
+        ShapeKind::Wrapper(shape_of::<BTreeMap<String, Tree>>),
+    );
+}
+
+/// Schemas define wrappers that contain themselves, which could not be described
+/// otherwise.
+#[test]
+fn schema_of_recursive_wrapper() {
+    let schema = json::schema(Tree::SHAPE);
+    let definition = r##""type":"object","additionalProperties":{"$ref":"#/$defs/::tests::Tree"}"##;
+    assert_eq!(
+        json::to_string(&schema).unwrap(),
+        format!(r#"{{{definition},"$defs":{{"::tests::Tree":{{{definition}}}}}}}"#)
     );
 }
 

@@ -17,9 +17,9 @@
 //! assert_eq!(value, JsonValue::from_iter([("at", "2026-10-12T08:30:00Z")]));
 //! ```
 
-use super::bridge;
-use super::bridge::SerializeView;
-use super::bridge::Syntax;
+use super::serialize;
+use super::serialize::SerializeView;
+use super::serialize::Syntax;
 use crate::Decode;
 use crate::DecodeError;
 use crate::Encode;
@@ -31,14 +31,14 @@ use crate::types::Number;
 
 /// Writes `value` as TOML.
 pub fn to_string<T: Encode + ?Sized>(value: &T) -> Result<String, EncodeError> {
-    bridge::encode(value, Syntax::Toml, |view: &SerializeView<'_, '_>| {
+    serialize::encode(value, Syntax::Toml, |view: &SerializeView<'_, '_>| {
         toml::to_string(view)
     })
 }
 
 /// Writes `value` as TOML with arrays spread over multiple lines.
 pub fn to_string_pretty<T: Encode + ?Sized>(value: &T) -> Result<String, EncodeError> {
-    bridge::encode(value, Syntax::Toml, |view: &SerializeView<'_, '_>| {
+    serialize::encode(value, Syntax::Toml, |view: &SerializeView<'_, '_>| {
         toml::to_string_pretty(view)
     })
 }

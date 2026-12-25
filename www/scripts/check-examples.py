@@ -32,22 +32,39 @@ def run(*args, cwd):
     return result.stdout
 
 
+def write_cargo_manifest(directory, name, dependencies):
+    """Write the manifest of a crate that uses the crates of this repository."""
+    workspace = tomllib.loads((REPO / "Cargo.toml").read_text())["workspace"]
+    patches = [
+        name + " = { path = " + json.dumps(str(REPO / entry["path"])) + " }"
+        for name, entry in workspace["dependencies"].items()
+        if isinstance(entry, dict) and "path" in entry
+    ]
+    (directory / "Cargo.toml").write_text(
+        f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2024"\n'
+        + dependencies
+        + "\n[workspace]\n\n[patch.crates-io]\n"
+        + "\n".join(patches)
+    )
+
+
 def check_examples(work):
     """Check generation, imports, round trips, and constraint reports used in the guides."""
-    cli = str(REPO / "target/debug/sidex")
+    cli = str(Path(os.environ["CARGO_TARGET_DIR"]) / "debug/sidex")
     tasks = work / "models"
     shutil.copytree(WWW / "public/examples/tasks", tasks)
     assert blocks("getting-started.md", "sidex")[0] == (tasks / "schemas/task.sidex").read_text()
 
-    outcomes = "\n".join(blocks("generation/python.md", "sidex")[:2])
-    (tasks / "schemas/outcomes.sidex").write_text(outcomes)
+    # The opaque type at the end has no Rust type.
+    messages, *outcomes, _ = blocks("generation/python.md", "sidex")
+    (tasks / "schemas/messages.sidex").write_text(messages)
+    (tasks / "schemas/outcomes.sidex").write_text("\n".join(outcomes))
 
     validation = work / "validation"
     (validation / "schemas").mkdir(parents=True)
     (validation / "sidex.toml").write_text(
         '[bundle]\nname = "validation"\nversion = "0.1.0"\n'
-        '[backend.rust]\nplugins = ["builder", "serde", "validate"]\n'
-        '[backend.ts]\nplugins = ["validate"]\n'
+        + blocks("guides/validation.md", "toml")[0]
     )
     (validation / "schemas/users.sidex").write_text("\n".join(blocks("guides/validation.md", "sidex")))
 
@@ -143,39 +160,44 @@ if (User.validate({username: "😀", age: 151 as U32, nickname: ""}).errors.leng
 #[path = "../../validation_generated/mod.rs"]
 mod validation;
 use validation::users::{User, Slug, Order};
-use sidex_validate::Validate;
-fn main() {
-    let user = User::new("".into(), 30);
-    let report = user.validate();
-    assert_eq!(report.errors().len(), 1);
-    assert_eq!(report.errors()[0].code, "min_size");
-    assert!(Slug::try_new("release-notes".into()).is_ok());
-    assert!(Slug::try_new("".into()).is_err());
-    assert!(Order::new("AB-1234".into()).validate().is_ok());
-    let report = Order::new("invalid".into()).validate();
-    assert_eq!(report.errors()[0].code, "format:order");
+use sidex::validation::validate;
+fn codes(value: &(impl sidex::Shaped + sidex::Encode)) -> Vec<String> {
+    let Err(report) = validate(value) else {
+        return Vec::new();
+    };
+    report.errors().iter().map(|error| error.code().to_owned()).collect()
 }
-""")
-    manifest = blocks("generation/rust.md", "toml")[1]
-    (work / "Cargo.toml").write_text(
-        '[package]\nname = "docs-task"\nversion = "0.0.0"\nedition = "2024"\n'
-        + manifest
-        + '\n[dependencies.sidex-validate]\npath = ' + json.dumps(str(REPO / "crates/sidex-validate"))
-        + '\n[patch.crates-io]\n'
-        + "\n".join(
-            name + " = { path = " + json.dumps(str(REPO / entry["path"])) + " }"
-            for name, entry in tomllib.loads((REPO / "Cargo.toml").read_text())["workspace"]["dependencies"].items()
-            if isinstance(entry, dict) and "path" in entry
-        )
-    )
+fn main() {
+@documented@
+    assert_eq!(codes(&User::new("", 30)), ["min_size"]);
+    assert_eq!(codes(&Slug("release-notes".into())), [""; 0]);
+    assert_eq!(codes(&Slug("".into())), ["min_size"]);
+    assert_eq!(codes(&Order::new("AB-1234")), [""; 0]);
+    assert_eq!(codes(&Order::new("invalid")), ["format:order"]);
+}
+""".replace("@documented@", blocks("guides/validation.md", "rust")[0]))
+    write_cargo_manifest(work, "docs-task", blocks("generation/rust.md", "toml")[1])
     rust_json = run("cargo", "run", "--quiet", "--bin", "docs-task", cwd=work)
     validator.validate(json.loads(rust_json))
     run("cargo", "run", "--quiet", "--bin", "validation", cwd=work)
 
+    embedded = work / "embedded"
+    (embedded / "src").mkdir(parents=True)
+    shutil.copytree(WWW / "public/examples/tasks", embedded / "models")
+    config, dependencies, *_ = blocks("generation/rust-embedded.md", "toml")
+    with (embedded / "models/sidex.toml").open("a") as file:
+        file.write("\n" + config)
+    build, _, library = blocks("generation/rust-embedded.md", "rust")
+    (embedded / "build.rs").write_text(build)
+    (embedded / "src/lib.rs").write_text(library)
+    write_cargo_manifest(embedded, "docs-embedded", dependencies)
+    run("cargo", "build", "--quiet", cwd=embedded)
+
 
 if __name__ == "__main__":
     subprocess.run(["cargo", "build", "--bin", "sidex", "--locked"], cwd=REPO, check=True)
-    os.environ.setdefault("CARGO_TARGET_DIR", str(REPO / "target"))
+    metadata = json.loads(run("cargo", "metadata", "--no-deps", "--format-version", "1", cwd=REPO))
+    os.environ["CARGO_TARGET_DIR"] = metadata["target_directory"]
     with tempfile.TemporaryDirectory(prefix="sidex-docs-") as directory:
         check_examples(Path(directory))
     print("Documentation examples passed: Rust, TypeScript, Python, JSON Schema, samples, and typed metadata.")

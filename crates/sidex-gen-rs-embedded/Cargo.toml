@@ -23,8 +23,7 @@ syn.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-sidex-core.workspace = true
-sidex-diagnostics.workspace = true
+sidex-testing.workspace = true
 
 [lints]
 workspace = true

@@ -14,7 +14,7 @@ name = "models"
 version = "0.1.0"
 ```
 
-`name` identifies the bundle in imports and fully qualified type paths. `version` is metadata used by lifecycle checks when it is a semantic version.
+`name` identifies the bundle in imports and fully qualified type paths. The names of bundles and the file names of schemas must be identifiers, such as `my_models`. `version` is metadata used by lifecycle checks when it is a semantic version.
 
 ## Dependencies
 
@@ -56,7 +56,7 @@ mobile = "MobileApi"
 | Key                 | Default           | Meaning                                                                       |
 | ------------------- | ----------------- | ----------------------------------------------------------------------------- |
 | `derive`            | `[]`              | Native derives on generated types                                             |
-| `plugins`           | `[]`              | Additional plugins: `builder`, `serde`                                        |
+| `plugins`           | `[]`              | Additional plugins: `builder`, `schemars`, `serde`                            |
 | `external`          | `{}`              | Bundle name to Rust module path                                               |
 | `types.table`       | Built-in mappings | Fully qualified Sidex path to Rust type                                       |
 | `opaque_lowering`   | `native`          | Opaque representation strategy                                                |
@@ -65,7 +65,7 @@ mobile = "MobileApi"
 
 Generated types always carry their validation rules, so Rust has no `validate` plugin.
 
-The `types` plugin is automatically enabled. User mappings take precedence over built-in defaults.
+User mappings take precedence over built-in defaults.
 
 ## Rust Embedded Backend
 
@@ -81,11 +81,11 @@ identity = "::identity_models"
 "::identity::ids::UserId" = "crate::UserId<'a>"
 ```
 
-| Key           | Default | Meaning                                                                      |
-| ------------- | ------- | ---------------------------------------------------------------------------- |
-| `derive`      | `[]`    | Native derives on generated types, in addition to `Clone` and `Copy`         |
-| `groups`      | `[]`    | Groups whose definitions to generate; all definitions if empty               |
-| `external`    | `{}`    | Bundle name to Rust module path                                              |
+| Key           | Default | Meaning                                                                       |
+| ------------- | ------- | ----------------------------------------------------------------------------- |
+| `derive`      | `[]`    | Native derives on generated types, in addition to `Clone` and `Copy`          |
+| `groups`      | `[]`    | Groups whose definitions to generate; all definitions if empty                |
+| `external`    | `{}`    | Bundle name to Rust module path                                               |
 | `types.table` | `{}`    | Fully qualified Sidex path to Rust type, with the lifetime `'a` if it borrows |
 
 See [Rust for Embedded Targets](/sidex/docs/generation/rust-embedded/) for the generated code and the requirements of mapped types.
@@ -111,7 +111,7 @@ identity = "@example/identity-models"
 | `types.table`     | Built-in mappings | Fully qualified Sidex path to type expression   |
 | `opaque_lowering` | `native`          | Same JSON-based lowering for both current modes |
 
-The `types` plugin is automatically enabled. If you supply a `types.table`, include all mappings your model needs: the TypeScript configuration deserializes that table as supplied instead of merging it with the default table.
+User mappings take precedence over built-in defaults.
 
 ## Python Backend
 
@@ -133,7 +133,7 @@ identity = "identity_models"
 | `types.table`     | Built-in mappings | Fully qualified Sidex path to Python type expression |
 | `opaque_lowering` | `native`          | Opaque representation strategy                       |
 
-When providing `types.table`, supply the mappings needed by the model. A supplied Python table also replaces the default table. Python generation has no configurable generator plugin list.
+User mappings take precedence over built-in defaults.
 
 ## Opaque Lowering
 
@@ -149,7 +149,7 @@ JSON lowering is useful for raw-value conformance tests. When no JSON shape is g
 
 ## IR and JSON Schema
 
-The IR backend has no manifest configuration. The current JSON Schema CLI generator uses its built-in configuration and does not consume a manifest `id_prefix` setting. Use `json` attributes to configure supported wire representations.
+The IR backend has no manifest configuration. The JSON Schema backend has none either. Use `json` attributes to configure supported wire representations.
 
 ## Command Overrides
 

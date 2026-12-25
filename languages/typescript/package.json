@@ -3,13 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "workspaces": [
-    "packages/*",
-    "examples/*"
+    "packages/*"
   ],
   "scripts": {
     "format": "prettier --write \"**/*.{ts,tsx,md}\""
   },
-  "devDependencies": {},
+  "prettier": {
+    "semi": false
+  },
   "engines": {
     "npm": ">=10.0.0",
     "node": ">=22.0.0"

@@ -14,17 +14,16 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use sidex_gen::diagnostics::Diagnostic;
 use sidex_gen::diagnostics::Result;
-use sidex_gen::ir;
 use sidex_gen::rename::to_pascal_case;
 
 use crate::config::Config;
 use crate::context::BundleCtx;
 use crate::context::SchemaCtx;
-use crate::rstyir::RsType;
-use crate::rstyir::RsTypeKind;
+use crate::model::RsType;
+use crate::model::RsTypeKind;
 
 /// Defines the marker traits of the selected groups.
-pub fn define_traits(ctx: &BundleCtx) -> Result<TokenStream> {
+pub(crate) fn define_traits(ctx: &BundleCtx) -> Result<TokenStream> {
     if let Some(name) = ctx
         .cfg
         .group_trait_names
@@ -72,22 +71,22 @@ pub fn define_traits(ctx: &BundleCtx) -> Result<TokenStream> {
     Ok(traits)
 }
 
-/// Implements the marker traits of the selected groups that `def` belongs to.
-pub fn impl_traits(ctx: &SchemaCtx, def: &ir::Def, ty: &RsType) -> Result<TokenStream> {
+/// Implements the marker traits of the selected groups that `ty` belongs to.
+pub(crate) fn impl_traits(ctx: &SchemaCtx, ty: &RsType) -> Result<TokenStream> {
     let mut impls = TokenStream::new();
     if matches!(ty.kind, RsTypeKind::Alias(_)) {
         return Ok(impls);
     }
-    let ident = &ty.ident;
     let vars = &ty.vars;
+    let self_ty = ty.self_ty();
     for name in &ctx.bundle_ctx.cfg.group_traits {
-        if !def.groups.contains(name) {
+        if !ty.def.groups.contains(name) {
             continue;
         }
         let trait_ident = trait_ident(ctx.bundle_ctx.cfg, name)?;
         impls.extend(quote! {
             #[automatically_derived]
-            impl<#(#vars),*> super::#trait_ident for #ident<#(#vars),*> {}
+            impl<#(#vars),*> super::#trait_ident for #self_ty {}
         });
     }
     Ok(impls)

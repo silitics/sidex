@@ -1,0 +1,24 @@
+---
+source: crates/sidex-fmt/tests/format.rs
+expression: "format(\"\n#[rust(derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ExtraTrait))]\n#[rust(type = \\\"a\\\", derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ExtraTrait, Other))]\nrecord VeryLong {\n    a: int,\n}\n\")"
+---
+#[rust(
+    derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ExtraTrait)
+)]
+#[rust(
+    type = "a",
+    derive(
+        Clone,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        Serialize,
+        Deserialize,
+        ExtraTrait,
+        Other
+    )
+)]
+record VeryLong {
+    a: int,
+}

@@ -1,80 +1,162 @@
-//! Typed attribute schemas for the JSON codegen target.
+#![doc = include_str!("../README.md")]
 //!
-//! These types mirror [`lib/json/schemas/attrs.sidex`](https://github.com/silitics/sidex/blob/main/lib/json/schemas/attrs.sidex).
-//! The generated wire-shape structs in [`generated::attrs`] are read off the
-//! IR's `typed_attrs["json"]` map and adapted into the higher-level wrapper
-//! types in this module — the wrappers parse string-shaped fields (e.g.
-//! `rename_all = "PascalCase"`) into the [`RenameFunction`] / [`JsonUnionType`]
-//! / [`JsonTaggedAttr`] enums codegens want to consume. [`check`] validates
-//! JSON inline fields and wire names after typed attributes and type references
-//! are resolved.
+//! The attributes are defined in
+//! [`lib/json/schemas/attrs.sidex`](https://github.com/silitics/sidex/blob/main/crates/sidex-core/lib/json/schemas/attrs.sidex).
+//! This crate parses their string arguments and fills in defaults. Code
+//! generators read them with the function for the respective item, for example
+//! [`field_attrs`], and derive JSON names from the result, for example with
+//! [`JsonRecordTypeAttrs::field_name`].
+//!
+//! The compiler calls [`check`] to reject schemas without a well-defined JSON
+//! representation.
 
 mod check;
 mod generated;
-
-use std::collections::HashMap;
-
-use sidex::types::JsonValue;
-use sidex_diagnostics::Diagnostic;
-use sidex_diagnostics::Result;
-use sidex_gen::rename::RenameFunction;
-use sidex_ir as ir;
-
 pub mod types;
 
-pub use check::check;
-pub use generated::attrs as raw;
+use sidex_diagnostics::Diagnostic;
+use sidex_diagnostics::Result;
+use sidex_ir as ir;
+use sidex_ir::rename::RenameFunction;
 
+pub use crate::check::check;
+pub use crate::check::json_keys;
+pub use crate::generated::attrs as raw;
 use crate::types::JsonUnionType;
 
+/// Name of the plugin in the typed attributes of the IR.
 const PLUGIN: &str = "json";
 
-/// Pull the typed `json` attributes off any IR node's `typed_attrs` map and
-/// deserialize them into the generated struct `T`. Returns `Ok(None)` if the
-/// node has no `json` attrs.
-pub fn extract<T>(typed_attrs: &HashMap<String, JsonValue>) -> Result<Option<T>>
-where
-    T: sidex::Decode,
-{
-    match typed_attrs.get(PLUGIN) {
-        Some(value) => {
-            sidex::formats::json::from_value(value)
-                .map(Some)
-                .map_err(|err| {
-                    Box::new(Diagnostic::error(format!(
-                        "Invalid `json` attributes: {err}"
-                    )))
-                })
-        }
-        None => Ok(None),
-    }
-}
-
-/// JSON attributes that may apply to an `opaque` definition.
+/// JSON attributes of an opaque type.
 #[derive(Debug, Clone, Default)]
 pub struct JsonOpaqueTypeAttrs {
-    /// JSON union type expression (e.g. `string|null`).
+    /// JSON types of the values, e.g. `string|null`.
     pub typ: Option<JsonUnionType>,
     /// JSON Schema path emitted as `$ref` for the opaque type.
     pub schema: Option<String>,
 }
 
-/// Read the `JsonOpaqueTypeAttrs` for `def` from its `typed_attrs["json"]`.
-pub fn opaque_type_attrs(def: &ir::Def) -> Result<JsonOpaqueTypeAttrs> {
-    let Some(raw) = extract::<raw::OpaqueTypeAttrs>(&def.typed_attrs)? else {
-        return Ok(JsonOpaqueTypeAttrs::default());
-    };
-    Ok(JsonOpaqueTypeAttrs {
-        typ: raw.typ.map(|s| s.parse()).transpose()?,
-        schema: raw.schema,
-    })
-}
-
-/// JSON attributes that may apply to a `record` definition.
+/// JSON attributes of a record type.
 #[derive(Debug, Clone)]
 pub struct JsonRecordTypeAttrs {
     /// Default rename function applied to each field name.
     pub rename_all: RenameFunction,
+}
+
+/// JSON attributes of a record field.
+#[derive(Debug, Clone, Default)]
+pub struct JsonFieldAttrs {
+    /// Explicit JSON name.
+    pub name: Option<String>,
+    /// Rename function applied to the field name.
+    pub rename: Option<RenameFunction>,
+    /// Whether to inline the field's contents into the enclosing object.
+    pub inline: bool,
+    /// Additional JSON names accepted when reading.
+    pub aliases: Vec<String>,
+}
+
+/// JSON attributes of a variant type.
+#[derive(Debug, Clone)]
+pub struct JsonVariantTypeAttrs {
+    /// Default rename function applied to each case name.
+    pub rename_all: RenameFunction,
+    /// The tagging strategy.
+    pub tagged: JsonTaggedAttr,
+    /// JSON name of the field holding the tag.
+    pub tag: String,
+    /// Default JSON name of the field holding the payload.
+    pub content: String,
+}
+
+/// JSON attributes of a variant case.
+#[derive(Debug, Clone, Default)]
+pub struct JsonVariantAttrs {
+    /// Explicit JSON name.
+    pub name: Option<String>,
+    /// Rename function applied to the case name.
+    pub rename: Option<RenameFunction>,
+    /// JSON name of the field holding the payload of this case.
+    pub content: Option<String>,
+    /// Whether the case holds values that select no other case. Its payload is
+    /// the entire value, which is also written as is, without a tag.
+    pub fallback: bool,
+}
+
+/// How the JSON representation of a variant identifies the case.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum JsonTaggedAttr {
+    /// An object with a tag field and a content field.
+    Adjacently,
+    /// An object whose only key is the tag.
+    Externally,
+    /// The object of a record payload with an additional tag field.
+    #[default]
+    Internally,
+    /// The payload alone.
+    Implicitly,
+}
+
+/// Reads the JSON attributes of the opaque type `def`.
+pub fn opaque_type_attrs(def: &ir::Def) -> Result<JsonOpaqueTypeAttrs> {
+    let Some(raw) = decode::<raw::OpaqueTypeAttrs>(&def.typed_attrs)? else {
+        return Ok(JsonOpaqueTypeAttrs::default());
+    };
+    Ok(JsonOpaqueTypeAttrs {
+        typ: raw.typ.map(|typ| typ.parse()).transpose()?,
+        schema: raw.schema,
+    })
+}
+
+/// Reads the JSON attributes of the record type `def`.
+pub fn record_type_attrs(def: &ir::Def) -> Result<JsonRecordTypeAttrs> {
+    let defaults = JsonRecordTypeAttrs::default();
+    let Some(raw) = decode::<raw::RecordTypeAttrs>(&def.typed_attrs)? else {
+        return Ok(defaults);
+    };
+    Ok(JsonRecordTypeAttrs {
+        rename_all: parse_rename(raw.rename_all)?.unwrap_or(defaults.rename_all),
+    })
+}
+
+/// Reads the JSON attributes of `field`.
+pub fn field_attrs(field: &ir::Field) -> Result<JsonFieldAttrs> {
+    let Some(raw) = decode::<raw::FieldAttrs>(&field.typed_attrs)? else {
+        return Ok(JsonFieldAttrs::default());
+    };
+    Ok(JsonFieldAttrs {
+        name: raw.name,
+        rename: parse_rename(raw.rename)?,
+        inline: raw.inline.unwrap_or(false),
+        aliases: raw.alias.unwrap_or_default(),
+    })
+}
+
+/// Reads the JSON attributes of the variant type `def`.
+pub fn variant_type_attrs(def: &ir::Def) -> Result<JsonVariantTypeAttrs> {
+    let defaults = JsonVariantTypeAttrs::default();
+    let Some(raw) = decode::<raw::VariantTypeAttrs>(&def.typed_attrs)? else {
+        return Ok(defaults);
+    };
+    Ok(JsonVariantTypeAttrs {
+        rename_all: parse_rename(raw.rename_all)?.unwrap_or(defaults.rename_all),
+        tagged: parse_tagged(raw.tagged)?.unwrap_or(defaults.tagged),
+        tag: raw.tag.unwrap_or(defaults.tag),
+        content: raw.content.unwrap_or(defaults.content),
+    })
+}
+
+/// Reads the JSON attributes of the variant case `variant`.
+pub fn variant_attrs(variant: &ir::Variant) -> Result<JsonVariantAttrs> {
+    let Some(raw) = decode::<raw::VariantAttrs>(&variant.typed_attrs)? else {
+        return Ok(JsonVariantAttrs::default());
+    };
+    Ok(JsonVariantAttrs {
+        name: raw.name,
+        rename: parse_rename(raw.rename)?,
+        content: raw.content,
+        fallback: raw.fallback.unwrap_or(false),
+    })
 }
 
 impl Default for JsonRecordTypeAttrs {
@@ -86,75 +168,24 @@ impl Default for JsonRecordTypeAttrs {
 }
 
 impl JsonRecordTypeAttrs {
-    /// The JSON key for `field`, taking record-level and field-level overrides
-    /// into account (in order: explicit `name`, field-level `rename`,
-    /// record-level `rename_all`).
-    pub fn field_name(&self, field: &ir::Field, field_attrs: &JsonFieldAttrs) -> String {
-        if let Some(name) = &field_attrs.name {
-            name.clone()
-        } else if let Some(rename) = &field_attrs.rename {
-            rename.apply_to(field.name.as_str())
-        } else {
-            self.rename_all.apply_to(field.name.as_str())
-        }
+    /// The JSON name of `field`.
+    ///
+    /// An explicit name takes precedence over the rename function of the field,
+    /// which takes precedence over the one of the record.
+    pub fn field_name(&self, field: &ir::Field, attrs: &JsonFieldAttrs) -> String {
+        json_name(
+            field.name.as_str(),
+            attrs.name.as_ref(),
+            attrs.rename.as_ref().unwrap_or(&self.rename_all),
+        )
     }
-}
-
-/// Read the `JsonRecordTypeAttrs` for `def` from its `typed_attrs["json"]`.
-pub fn record_type_attrs(def: &ir::Def) -> Result<JsonRecordTypeAttrs> {
-    let Some(raw) = extract::<raw::RecordTypeAttrs>(&def.typed_attrs)? else {
-        return Ok(JsonRecordTypeAttrs::default());
-    };
-    Ok(JsonRecordTypeAttrs {
-        rename_all: parse_rename(raw.rename_all)?.unwrap_or(RenameFunction::CamelCase),
-    })
-}
-
-/// JSON attributes that may apply to a record `field`.
-#[derive(Debug, Clone, Default)]
-pub struct JsonFieldAttrs {
-    /// Override the JSON key with an explicit string.
-    pub name: Option<String>,
-    /// Apply a rename function to the field name.
-    pub rename: Option<RenameFunction>,
-    /// Whether to inline the field's contents into the enclosing object.
-    pub inline: bool,
-    /// Additional JSON keys accepted when reading.
-    pub aliases: Vec<String>,
-}
-
-/// Read the `JsonFieldAttrs` for `field` from its `typed_attrs["json"]`.
-pub fn field_attrs(field: &ir::Field) -> Result<JsonFieldAttrs> {
-    let Some(raw) = extract::<raw::FieldAttrs>(&field.typed_attrs)? else {
-        return Ok(JsonFieldAttrs::default());
-    };
-    Ok(JsonFieldAttrs {
-        name: raw.name,
-        rename: parse_rename(raw.rename)?,
-        inline: raw.inline.unwrap_or(false),
-        aliases: raw.alias.unwrap_or_default(),
-    })
-}
-
-/// JSON attributes that may apply to a `variant` definition.
-#[derive(Debug, Clone)]
-pub struct JsonVariantTypeAttrs {
-    /// Default rename function applied to each variant case name.
-    pub rename_all: RenameFunction,
-    /// The variant tagging strategy.
-    pub tagged: JsonTaggedAttr,
-    /// Field name carrying the tag value (for adjacently / internally
-    /// tagging modes).
-    pub tag: String,
-    /// Field name carrying the variant payload (for adjacently tagging).
-    pub content: String,
 }
 
 impl Default for JsonVariantTypeAttrs {
     fn default() -> Self {
         Self {
             rename_all: RenameFunction::PascalCase,
-            tagged: JsonTaggedAttr::Internally,
+            tagged: JsonTaggedAttr::default(),
             tag: "tag".to_owned(),
             content: "content".to_owned(),
         }
@@ -162,104 +193,66 @@ impl Default for JsonVariantTypeAttrs {
 }
 
 impl JsonVariantTypeAttrs {
-    pub fn tag_field_name(&self) -> String {
-        self.tag.clone()
+    /// The JSON name of the case `variant`.
+    ///
+    /// An explicit name takes precedence over the rename function of the case,
+    /// which takes precedence over the one of the variant type.
+    pub fn variant_name(&self, variant: &ir::Variant, attrs: &JsonVariantAttrs) -> String {
+        json_name(
+            variant.name.as_str(),
+            attrs.name.as_ref(),
+            attrs.rename.as_ref().unwrap_or(&self.rename_all),
+        )
     }
 
-    pub fn content_field_name(&self, variant_attrs: &JsonVariantAttrs) -> String {
-        variant_attrs
-            .content
-            .clone()
-            .unwrap_or_else(|| self.content.clone())
+    /// Whether the object of the case with the given attributes and the payload
+    /// `typ` contains the fields of the payload next to the tag.
+    ///
+    /// This is the case for the records of an internally tagged variant unless the
+    /// case has an explicit content name. Wrappers hide what they wrap, so the
+    /// payload is in the content field if it is a wrapper of a record.
+    pub fn is_payload_merged(&self, ir: &ir::Ir, attrs: &JsonVariantAttrs, typ: &ir::Type) -> bool {
+        self.may_merge_payload(attrs) && ir.record_type(typ).is_some()
     }
 
-    pub fn variant_name(&self, variant: &ir::Variant, variant_attrs: &JsonVariantAttrs) -> String {
-        self.variant_name_from_str(variant.name.as_str(), variant_attrs)
+    /// Whether the payload of the case with the given attributes is next to the tag if it
+    /// is a record.
+    pub fn may_merge_payload(&self, attrs: &JsonVariantAttrs) -> bool {
+        self.tagged == JsonTaggedAttr::Internally && attrs.content.is_none()
     }
 
-    pub fn variant_name_from_str(&self, variant: &str, variant_attrs: &JsonVariantAttrs) -> String {
-        if let Some(name) = &variant_attrs.name {
-            name.clone()
-        } else if let Some(rename) = &variant_attrs.rename {
-            rename.apply_to(variant)
-        } else {
-            self.rename_all.apply_to(variant)
-        }
+    /// The JSON name of the field holding the payload of a case.
+    pub fn content_name<'a>(&'a self, attrs: &'a JsonVariantAttrs) -> &'a str {
+        attrs.content.as_deref().unwrap_or(&self.content)
     }
 }
 
-/// Read the `JsonVariantTypeAttrs` for `def` from its `typed_attrs["json"]`.
-pub fn variant_type_attrs(def: &ir::Def) -> Result<JsonVariantTypeAttrs> {
-    let defaults = JsonVariantTypeAttrs::default();
-    let Some(raw) = extract::<raw::VariantTypeAttrs>(&def.typed_attrs)? else {
-        return Ok(defaults);
-    };
-    Ok(JsonVariantTypeAttrs {
-        rename_all: parse_rename(raw.rename_all)?.unwrap_or(defaults.rename_all),
-        tagged: parse_tagged(raw.tagged)?.unwrap_or(defaults.tagged),
-        tag: raw.tag.unwrap_or(defaults.tag),
-        content: raw.content.unwrap_or(defaults.content),
-    })
+/// Decodes the JSON attributes of an item into their generated type.
+fn decode<T: sidex::Decode>(typed_attrs: &ir::TypedAttrs) -> Result<Option<T>> {
+    Ok(ir::decode_typed_attrs(typed_attrs, PLUGIN)?)
 }
 
-/// JSON attributes that may apply to a variant case.
-#[derive(Debug, Clone, Default)]
-pub struct JsonVariantAttrs {
-    /// Override the JSON tag value with an explicit string.
-    pub name: Option<String>,
-    /// Apply a rename function to the case name.
-    pub rename: Option<RenameFunction>,
-    /// Override the per-case content field name.
-    pub content: Option<String>,
-    /// Whether the case holds values that select no other case. Its payload is
-    /// the entire value, which is also written as is, without a tag.
-    pub fallback: bool,
+/// The JSON name of an item called `name` in the schema.
+fn json_name(name: &str, explicit: Option<&String>, rename: &RenameFunction) -> String {
+    explicit.cloned().unwrap_or_else(|| rename.apply_to(name))
 }
 
-/// Read the `JsonVariantAttrs` for `variant` from its `typed_attrs["json"]`.
-pub fn variant_attrs(variant: &ir::Variant) -> Result<JsonVariantAttrs> {
-    let Some(raw) = extract::<raw::VariantAttrs>(&variant.typed_attrs)? else {
-        return Ok(JsonVariantAttrs::default());
-    };
-    Ok(JsonVariantAttrs {
-        name: raw.name,
-        rename: parse_rename(raw.rename)?,
-        content: raw.content,
-        fallback: raw.fallback.unwrap_or(false),
-    })
+fn parse_rename(rename: Option<String>) -> Result<Option<RenameFunction>> {
+    Ok(rename.map(|rename| rename.parse()).transpose()?)
 }
 
-/// The variant tagging strategies exposed by the JSON codegen.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum JsonTaggedAttr {
-    Adjacently,
-    Externally,
-    #[default]
-    Internally,
-    Implicitly,
-}
-
-fn parse_rename(value: Option<String>) -> Result<Option<RenameFunction>> {
-    value
-        .map(|s| s.parse::<RenameFunction>().map_err(Into::into))
-        .transpose()
-}
-
-fn parse_tagged(value: Option<String>) -> Result<Option<JsonTaggedAttr>> {
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let parsed = match value.as_str() {
-        "adjacently" => JsonTaggedAttr::Adjacently,
-        "externally" => JsonTaggedAttr::Externally,
-        "internally" => JsonTaggedAttr::Internally,
-        "implicitly" => JsonTaggedAttr::Implicitly,
-        _ => {
-            return Err(Box::new(Diagnostic::error(format!(
-                "Unknown `tagged` value `{value}` — expected one of: \
+fn parse_tagged(tagged: Option<String>) -> Result<Option<JsonTaggedAttr>> {
+    match tagged.as_deref() {
+        None => Ok(None),
+        Some("adjacently") => Ok(Some(JsonTaggedAttr::Adjacently)),
+        Some("externally") => Ok(Some(JsonTaggedAttr::Externally)),
+        Some("internally") => Ok(Some(JsonTaggedAttr::Internally)),
+        Some("implicitly") => Ok(Some(JsonTaggedAttr::Implicitly)),
+        Some(tagged) => {
+            Err(Box::new(Diagnostic::error(format!(
+                "Unknown `tagged` value `{tagged}`, expected one of: \
                  adjacently, externally, internally, implicitly."
-            ))));
+            ))))
         }
-    };
-    Ok(Some(parsed))
+    }
 }

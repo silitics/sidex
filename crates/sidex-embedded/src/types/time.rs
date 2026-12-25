@@ -284,7 +284,8 @@ fn parse_date(cursor: &mut Cursor<'_>) -> Option<Date> {
     let year = if cursor.eat(b'+') {
         i16::try_from(cursor.number(6)?).ok()?
     } else if cursor.eat(b'-') {
-        -i16::try_from(cursor.number(6)?).ok()?
+        // The year zero has no sign.
+        -i16::try_from(cursor.number(6).filter(|year| *year != 0)?).ok()?
     } else {
         cursor.number(4)? as i16
     };

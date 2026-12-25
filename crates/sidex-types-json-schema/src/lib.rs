@@ -5,12 +5,14 @@ mod generated;
 pub use generated::schema::*;
 
 impl SchemaRef {
+    /// Creates a reference from a URI.
     pub fn new(string: String) -> Self {
         Self(string)
     }
 }
 
 impl Pattern {
+    /// Creates a pattern from a regular expression in the syntax of ECMA-262.
     pub fn new(string: String) -> Self {
         Self(string)
     }

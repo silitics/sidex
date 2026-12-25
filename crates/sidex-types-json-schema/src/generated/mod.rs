@@ -7,7 +7,8 @@ pub mod schema {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "A JSON schema.\n\nSee [JSON Schema 4.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-json-schema-documents).\n"]
     #[derive(Clone, Debug)]
@@ -28,7 +29,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for Schema {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -40,14 +40,17 @@ pub mod schema {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Bool(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Object(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Bool(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Object(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Schema {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -143,7 +146,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RootSchema {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -166,7 +168,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RootSchema {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -319,7 +320,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for SchemaObject {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -383,7 +383,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for SchemaObject {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -782,7 +781,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::VariantView for Type {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -799,7 +797,7 @@ pub mod schema {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
+            match *self {
                 Self::Null => ::std::option::Option::None,
                 Self::Boolean => ::std::option::Option::None,
                 Self::Object => ::std::option::Option::None,
@@ -811,7 +809,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Type {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -909,7 +906,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl<T: ::sidex::Shaped + ::sidex::Encode> ::sidex::encode::VariantView for MaybeArray<T> {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -921,14 +917,17 @@ pub mod schema {
             }
         }
         fn payload(&self) -> ::std::option::Option<::sidex::View<'_>> {
-            match self {
-                Self::Single(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
-                Self::Array(value) => ::std::option::Option::Some(::sidex::Encode::encode(value)),
+            match *self {
+                Self::Single(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
+                Self::Array(ref value) => {
+                    ::std::option::Option::Some(::sidex::Encode::encode(value))
+                }
             }
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl<T: ::sidex::Shaped + ::sidex::Decode> ::sidex::Decode for MaybeArray<T> {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1032,14 +1031,14 @@ pub mod schema {
         pub deprecated: ::std::option::Option<bool>,
         #[doc = "The `readOnly` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n"]
         pub read_only: ::std::option::Option<bool>,
-        #[doc = "The `readWrite` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n"]
+        #[doc = "The `writeOnly` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n"]
         pub write_only: ::std::option::Option<bool>,
         #[doc = "The `examples` keyword.\n\nSee [JSON Schema Validation 9.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-examples).\n"]
         pub examples: ::std::option::Option<::std::vec::Vec<Any>>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for Metadata {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::Metadata" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("title" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The `title` keyword.\n\nSee [JSON Schema Validation 9.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-title-and-description).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("description" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The `description` keyword.\n\nSee [JSON Schema Validation 9.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-title-and-description).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("default" , :: sidex :: shape :: shape_of :: < Any > ,) . with_docs ("The `default` keyword.\n\nSee [JSON Schema Validation 9.2](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-default).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("deprecated" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `deprecated` keyword.\n\nSee [JSON Schema Validation 9.3](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-deprecated).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("read_only" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `readOnly` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n") . optional () . json_name ("readOnly") , :: sidex :: shape :: FieldShape :: new ("write_only" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `readWrite` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n") . optional () . json_name ("writeOnly") , :: sidex :: shape :: FieldShape :: new ("examples" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Any , > > ,) . with_docs ("The `examples` keyword.\n\nSee [JSON Schema Validation 9.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-examples).\n") . optional ()]))) . with_docs ("Basic metadata annotations.\n\nSee [JSON Schema Validation 9](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-a-vocabulary-for-basic-meta).\n") ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::Metadata" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("title" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The `title` keyword.\n\nSee [JSON Schema Validation 9.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-title-and-description).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("description" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("The `description` keyword.\n\nSee [JSON Schema Validation 9.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-title-and-description).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("default" , :: sidex :: shape :: shape_of :: < Any > ,) . with_docs ("The `default` keyword.\n\nSee [JSON Schema Validation 9.2](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-default).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("deprecated" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `deprecated` keyword.\n\nSee [JSON Schema Validation 9.3](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-deprecated).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("read_only" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `readOnly` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n") . optional () . json_name ("readOnly") , :: sidex :: shape :: FieldShape :: new ("write_only" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `writeOnly` keyword.\n\nSee [JSON Schema Validation 9.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-readonly-and-writeonly).\n") . optional () . json_name ("writeOnly") , :: sidex :: shape :: FieldShape :: new ("examples" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Any , > > ,) . with_docs ("The `examples` keyword.\n\nSee [JSON Schema Validation 9.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-examples).\n") . optional ()]))) . with_docs ("Basic metadata annotations.\n\nSee [JSON Schema Validation 9](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-a-vocabulary-for-basic-meta).\n") ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for Metadata {
@@ -1048,7 +1047,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for Metadata {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1095,7 +1093,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for Metadata {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1281,12 +1278,12 @@ pub mod schema {
     pub struct SubschemaKeywords {
         #[doc = "The `allOf` keyword.\n\nSee [JSON Schema 10.2.1.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-allof).\n"]
         pub all_of: ::std::option::Option<::std::vec::Vec<Schema>>,
-        #[doc = "The `andOf` keyword.\n\nSee [JSON Schema 10.2.1.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-anyof).\n"]
+        #[doc = "The `anyOf` keyword.\n\nSee [JSON Schema 10.2.1.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-anyof).\n"]
         pub any_of: ::std::option::Option<::std::vec::Vec<Schema>>,
         #[doc = "The `oneOf` keyword.\n\nSee [JSON Schema 10.2.1.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-oneof).\n"]
         pub one_of: ::std::option::Option<::std::vec::Vec<Schema>>,
         #[doc = "The `not` keyword.\n\nSee [JSON Schema 10.2.1.4](https://json-schema.org/draft/2020-12/json-schema-core.html#name-not).\n"]
-        pub not: ::std::option::Option<::std::vec::Vec<Schema>>,
+        pub not: ::std::option::Option<::std::boxed::Box<Schema>>,
         #[doc = "The `if` keyword.\n\nSee [JSON Schema 10.2.2.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-if).\n"]
         pub condition: ::std::option::Option<Schema>,
         #[doc = "The `then` keyword.\n\nSee [JSON Schema 10.2.2.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-then).\n"]
@@ -1299,7 +1296,7 @@ pub mod schema {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for SubschemaKeywords {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::SubschemaKeywords" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("all_of" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `allOf` keyword.\n\nSee [JSON Schema 10.2.1.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-allof).\n") . optional () . json_name ("allOf") , :: sidex :: shape :: FieldShape :: new ("any_of" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `andOf` keyword.\n\nSee [JSON Schema 10.2.1.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-anyof).\n") . optional () . json_name ("anyOf") , :: sidex :: shape :: FieldShape :: new ("one_of" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `oneOf` keyword.\n\nSee [JSON Schema 10.2.1.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-oneof).\n") . optional () . json_name ("oneOf") , :: sidex :: shape :: FieldShape :: new ("not" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `not` keyword.\n\nSee [JSON Schema 10.2.1.4](https://json-schema.org/draft/2020-12/json-schema-core.html#name-not).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("if" , :: sidex :: shape :: shape_of :: < Schema > ,) . with_docs ("The `if` keyword.\n\nSee [JSON Schema 10.2.2.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-if).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("condition") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("then" , :: sidex :: shape :: shape_of :: < Schema > ,) . with_docs ("The `then` keyword.\n\nSee [JSON Schema 10.2.2.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-then).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("consequence") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("else" , :: sidex :: shape :: shape_of :: < Schema > ,) . with_docs ("The `else` keyword.\n\nSee [JSON Schema 10.2.2.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-else).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("alternative") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("dependent_schemas" , :: sidex :: shape :: shape_of :: < :: sidex :: types :: Map < :: std :: string :: String , Schema , > > ,) . with_docs ("The `dependentSchemas` keyword.\n\nSee [JSON Schema 10.2.2.4](https://json-schema.org/draft/2020-12/json-schema-core.html#name-dependentschemas)\n") . optional () . json_name ("dependentSchemas")]))) . with_docs ("Keywords for combining and conditionally applying subschemas.\n\nSee [JSON Schema 10.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-keywords-for-applying-subsc).\n") ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::SubschemaKeywords" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("all_of" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `allOf` keyword.\n\nSee [JSON Schema 10.2.1.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-allof).\n") . optional () . json_name ("allOf") , :: sidex :: shape :: FieldShape :: new ("any_of" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `anyOf` keyword.\n\nSee [JSON Schema 10.2.1.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-anyof).\n") . optional () . json_name ("anyOf") , :: sidex :: shape :: FieldShape :: new ("one_of" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `oneOf` keyword.\n\nSee [JSON Schema 10.2.1.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-oneof).\n") . optional () . json_name ("oneOf") , :: sidex :: shape :: FieldShape :: new ("not" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `not` keyword.\n\nSee [JSON Schema 10.2.1.4](https://json-schema.org/draft/2020-12/json-schema-core.html#name-not).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("if" , :: sidex :: shape :: shape_of :: < Schema > ,) . with_docs ("The `if` keyword.\n\nSee [JSON Schema 10.2.2.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-if).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("condition") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("then" , :: sidex :: shape :: shape_of :: < Schema > ,) . with_docs ("The `then` keyword.\n\nSee [JSON Schema 10.2.2.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-then).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("consequence") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("else" , :: sidex :: shape :: shape_of :: < Schema > ,) . with_docs ("The `else` keyword.\n\nSee [JSON Schema 10.2.2.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-else).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Assign { path : "name" , value : :: sidex :: shape :: AttrValue :: String ("alternative") }] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("dependent_schemas" , :: sidex :: shape :: shape_of :: < :: sidex :: types :: Map < :: std :: string :: String , Schema , > > ,) . with_docs ("The `dependentSchemas` keyword.\n\nSee [JSON Schema 10.2.2.4](https://json-schema.org/draft/2020-12/json-schema-core.html#name-dependentschemas)\n") . optional () . json_name ("dependentSchemas")]))) . with_docs ("Keywords for combining and conditionally applying subschemas.\n\nSee [JSON Schema 10.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-keywords-for-applying-subsc).\n") ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for SubschemaKeywords {
@@ -1308,7 +1305,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for SubschemaKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1360,7 +1356,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for SubschemaKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1368,7 +1363,7 @@ pub mod schema {
             let mut __field_0 = ::std::option::Option::<::std::vec::Vec<Schema>>::None;
             let mut __field_1 = ::std::option::Option::<::std::vec::Vec<Schema>>::None;
             let mut __field_2 = ::std::option::Option::<::std::vec::Vec<Schema>>::None;
-            let mut __field_3 = ::std::option::Option::<::std::vec::Vec<Schema>>::None;
+            let mut __field_3 = ::std::option::Option::<::std::boxed::Box<Schema>>::None;
             let mut __field_4 = ::std::option::Option::<Schema>::None;
             let mut __field_5 = ::std::option::Option::<Schema>::None;
             let mut __field_6 = ::std::option::Option::<Schema>::None;
@@ -1393,7 +1388,7 @@ pub mod schema {
                     }
                     3usize => {
                         __field_3 = ::std::option::Option::Some(
-                            <::std::vec::Vec<Schema> as ::sidex::Decode>::decode(decoder)?,
+                            <::std::boxed::Box<Schema> as ::sidex::Decode>::decode(decoder)?,
                         )
                     }
                     4usize => {
@@ -1500,13 +1495,13 @@ pub mod schema {
         #[doc = "Sets the value of `not`."]
         pub fn set_not(
             &mut self,
-            not: ::std::option::Option<::std::vec::Vec<Schema>>,
+            not: ::std::option::Option<::std::boxed::Box<Schema>>,
         ) -> &mut Self {
             self.not = not;
             self
         }
         #[doc = "Sets the value of `not`."]
-        pub fn with_not(mut self, not: ::std::option::Option<::std::vec::Vec<Schema>>) -> Self {
+        pub fn with_not(mut self, not: ::std::option::Option<::std::boxed::Box<Schema>>) -> Self {
             self.not = not;
             self
         }
@@ -1594,12 +1589,12 @@ pub mod schema {
         pub exclusive_maximum: ::std::option::Option<Number>,
         #[doc = "The `minimum` keyword.\n\nSee [JSON Schema Validation 6.2.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-minimum).\n"]
         pub minimum: ::std::option::Option<Number>,
-        #[doc = "The `exclusiveMaximum` keyword.\n\nSee [JSON Schema Validation 6.2.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-exclusiveminimum).\n"]
+        #[doc = "The `exclusiveMinimum` keyword.\n\nSee [JSON Schema Validation 6.2.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-exclusiveminimum).\n"]
         pub exclusive_minimum: ::std::option::Option<Number>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for NumberKeywords {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::NumberKeywords" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("multiple_of" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `multipleOf` keyword.\n\nSee [JSON Schema Validation 6.2.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-multipleof).\n") . optional () . json_name ("multipleOf") , :: sidex :: shape :: FieldShape :: new ("maximum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `maximum` keyword.\n\nSee [JSON Schema Validation 6.2.2](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maximum).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("exclusive_maximum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `exclusiveMaximum` keyword.\n\nSee [JSON Schema Validation 6.2.3](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-exclusivemaximum).\n") . optional () . json_name ("exclusiveMaximum") , :: sidex :: shape :: FieldShape :: new ("minimum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `minimum` keyword.\n\nSee [JSON Schema Validation 6.2.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-minimum).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("exclusive_minimum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `exclusiveMaximum` keyword.\n\nSee [JSON Schema Validation 6.2.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-exclusiveminimum).\n") . optional () . json_name ("exclusiveMinimum")]))) . with_docs ("Keywords applying to numbers.\n") ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::NumberKeywords" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("multiple_of" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `multipleOf` keyword.\n\nSee [JSON Schema Validation 6.2.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-multipleof).\n") . optional () . json_name ("multipleOf") , :: sidex :: shape :: FieldShape :: new ("maximum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `maximum` keyword.\n\nSee [JSON Schema Validation 6.2.2](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maximum).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("exclusive_maximum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `exclusiveMaximum` keyword.\n\nSee [JSON Schema Validation 6.2.3](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-exclusivemaximum).\n") . optional () . json_name ("exclusiveMaximum") , :: sidex :: shape :: FieldShape :: new ("minimum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `minimum` keyword.\n\nSee [JSON Schema Validation 6.2.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-minimum).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("exclusive_minimum" , :: sidex :: shape :: shape_of :: < Number > ,) . with_docs ("The `exclusiveMinimum` keyword.\n\nSee [JSON Schema Validation 6.2.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-exclusiveminimum).\n") . optional () . json_name ("exclusiveMinimum")]))) . with_docs ("Keywords applying to numbers.\n") ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for NumberKeywords {
@@ -1608,7 +1603,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for NumberKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1645,7 +1639,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for NumberKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -1814,7 +1807,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for StringKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -1841,7 +1833,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for StringKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2005,14 +1996,14 @@ pub mod schema {
         pub unique_items: ::std::option::Option<bool>,
         #[doc = "The `maxContains` keyword.\n\nSee [JSON Schema Validation 6.4.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxcontains).\n"]
         pub max_contains: ::std::option::Option<usize>,
-        #[doc = "The `minContains` keyword.\n\nSee [JSON Schema Validation 6.4.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxcontains).\n"]
+        #[doc = "The `minContains` keyword.\n\nSee [JSON Schema Validation 6.4.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-mincontains).\n"]
         pub min_contains: ::std::option::Option<usize>,
         #[doc = "The `unevaluatedItems` keyword.\n\nSee [JSON Schema Core 11.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-unevaluateditems)\n"]
         pub unevaluated_items: ::std::option::Option<::std::boxed::Box<Schema>>,
     }
     #[automatically_derived]
     impl ::sidex::Shaped for ArrayKeywords {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::ArrayKeywords" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("prefix_items" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `prefixItems` keyword.\n\nSee [JSON Schema 10.3.1.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-prefixitems).\n") . optional () . json_name ("prefixItems") , :: sidex :: shape :: FieldShape :: new ("items" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `items` keyword.\n\nSee [JSON Schema 10.3.1.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-items).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("contains" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `contains` keyword.\n\nSee [JSON Schema 10.3.1.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-contains).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("max_items" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `maxItems` keyword.\n\nSee [JSON Schema Validation 6.4.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxitems).\n") . optional () . json_name ("maxItems") , :: sidex :: shape :: FieldShape :: new ("min_items" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `minItems` keyword.\n\nSee [JSON Schema Validation 6.4.2](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-minitems).\n") . optional () . json_name ("minItems") , :: sidex :: shape :: FieldShape :: new ("unique_items" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `uniqueItems` keyword.\n\nSee [JSON Schema Validation 6.4.3](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-uniqueitems).\n") . optional () . json_name ("uniqueItems") , :: sidex :: shape :: FieldShape :: new ("max_contains" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `maxContains` keyword.\n\nSee [JSON Schema Validation 6.4.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxcontains).\n") . optional () . json_name ("maxContains") , :: sidex :: shape :: FieldShape :: new ("min_contains" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `minContains` keyword.\n\nSee [JSON Schema Validation 6.4.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxcontains).\n") . optional () . json_name ("minContains") , :: sidex :: shape :: FieldShape :: new ("unevaluated_items" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `unevaluatedItems` keyword.\n\nSee [JSON Schema Core 11.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-unevaluateditems)\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () . json_name ("unevaluatedItems")]))) . with_docs ("Keywords applying to arrays.\n") ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::json_schema::schema::ArrayKeywords" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("prefix_items" , :: sidex :: shape :: shape_of :: < :: std :: vec :: Vec < Schema , > > ,) . with_docs ("The `prefixItems` keyword.\n\nSee [JSON Schema 10.3.1.1](https://json-schema.org/draft/2020-12/json-schema-core.html#name-prefixitems).\n") . optional () . json_name ("prefixItems") , :: sidex :: shape :: FieldShape :: new ("items" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `items` keyword.\n\nSee [JSON Schema 10.3.1.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-items).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("contains" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `contains` keyword.\n\nSee [JSON Schema 10.3.1.3](https://json-schema.org/draft/2020-12/json-schema-core.html#name-contains).\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () , :: sidex :: shape :: FieldShape :: new ("max_items" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `maxItems` keyword.\n\nSee [JSON Schema Validation 6.4.1](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxitems).\n") . optional () . json_name ("maxItems") , :: sidex :: shape :: FieldShape :: new ("min_items" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `minItems` keyword.\n\nSee [JSON Schema Validation 6.4.2](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-minitems).\n") . optional () . json_name ("minItems") , :: sidex :: shape :: FieldShape :: new ("unique_items" , :: sidex :: shape :: shape_of :: < bool > ,) . with_docs ("The `uniqueItems` keyword.\n\nSee [JSON Schema Validation 6.4.3](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-uniqueitems).\n") . optional () . json_name ("uniqueItems") , :: sidex :: shape :: FieldShape :: new ("max_contains" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `maxContains` keyword.\n\nSee [JSON Schema Validation 6.4.4](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-maxcontains).\n") . optional () . json_name ("maxContains") , :: sidex :: shape :: FieldShape :: new ("min_contains" , :: sidex :: shape :: shape_of :: < usize > ,) . with_docs ("The `minContains` keyword.\n\nSee [JSON Schema Validation 6.4.5](https://json-schema.org/draft/2020-12/json-schema-validation.html#name-mincontains).\n") . optional () . json_name ("minContains") , :: sidex :: shape :: FieldShape :: new ("unevaluated_items" , :: sidex :: shape :: shape_of :: < :: std :: boxed :: Box < Schema > > ,) . with_docs ("The `unevaluatedItems` keyword.\n\nSee [JSON Schema Core 11.2](https://json-schema.org/draft/2020-12/json-schema-core.html#name-unevaluateditems)\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "rust" , args : & [:: sidex :: shape :: Attr :: Path ("box")] }]) . optional () . json_name ("unevaluatedItems")]))) . with_docs ("Keywords applying to arrays.\n") ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for ArrayKeywords {
@@ -2021,7 +2012,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for ArrayKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2078,7 +2068,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ArrayKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -2349,7 +2338,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for ObjectKeywords {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -2406,7 +2394,6 @@ pub mod schema {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for ObjectKeywords {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

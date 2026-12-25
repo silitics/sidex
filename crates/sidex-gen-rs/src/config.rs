@@ -1,18 +1,27 @@
+//! Configuration of the `rust` backend.
+
 use std::collections::HashMap;
 
 use serde::Deserialize;
 use serde::Serialize;
 
+/// Configuration of the `rust` backend in `sidex.toml`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
+    /// Traits to derive for every generated type.
     #[serde(default)]
     pub derive: Vec<String>,
+    /// Names of the built-in plugins to activate.
     #[serde(default)]
     pub plugins: Vec<String>,
+    /// Rust types replacing Sidex types.
     #[serde(default)]
     pub types: TypesConfig,
+    /// Configuration of custom plugins, keyed by plugin name.
     #[serde(default)]
     pub plugin: HashMap<String, serde_json::Value>,
+    /// Rust paths of the modules generated for other bundles, by bundle name.
     #[serde(default)]
     pub external: HashMap<String, String>,
     /// How opaque types are lowered into Rust types.
@@ -30,59 +39,27 @@ pub struct Config {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpaqueLowering {
-    /// Use the per-target `#[rust(typ = "...")]` attribute (or fail if absent).
-    /// This is the default and matches existing production behaviour.
+    /// Use the type in the `#[rust(type = "...")]` attribute, which every
+    /// opaque definition must have.
     #[default]
     Native,
-    /// Ignore `#[rust(typ = ...)]` and lower the opaque to the JSON-primitive
-    /// native type implied by its `#[json(type = ...)]` attribute, defaulting
-    /// to a freeform value when no JSON attribute is set.
+    /// Ignore the attributes `#[rust(type = "...")]`, `#[rust(derive(...))]`,
+    /// and `#[rust(attr(...))]`, and use the native type for the JSON types
+    /// declared with `#[json(type = "...")]`. Opaque definitions without that
+    /// attribute become JSON values.
     ///
-    /// Use this for conformance test drivers, where every opaque should
-    /// round-trip through its raw JSON shape rather than a strict native
-    /// wrapper.
+    /// Drivers for conformance tests use this strategy to round-trip opaque
+    /// values in their raw JSON shape.
     Json,
 }
 
+/// Rust types replacing Sidex types.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct TypesConfig {
+    /// Rust type by fully qualified Sidex path, for instance,
+    /// `::bundle::schema::Type`. Entries take precedence over the types that the
+    /// generator uses for `::core::builtins`.
+    #[serde(default)]
     pub table: HashMap<String, String>,
-}
-
-impl TypesConfig {
-    pub fn populate_table_with_builtins(&mut self) {
-        macro_rules! populate_table {
-            ($( $sidex_path:literal => $rust_path:ty ,)*) => {
-                $(
-                    if !self.table.contains_key($sidex_path) {
-                        self.table.insert(
-                            $sidex_path.to_owned(), stringify!($rust_path).to_owned()
-                        );
-                    }
-                )*
-            };
-        }
-        populate_table! {
-            "::core::builtins::string" => ::sidex::types::Str,
-            "::core::builtins::bytes" => ::sidex::types::Bytes,
-            "::core::builtins::i8" => i8,
-            "::core::builtins::i16" => i16,
-            "::core::builtins::i32" => i32,
-            "::core::builtins::i64" => i64,
-            "::core::builtins::u8" => u8,
-            "::core::builtins::u16" => u16,
-            "::core::builtins::u32" => u32,
-            "::core::builtins::u64" => u64,
-            "::core::builtins::idx" => usize,
-            "::core::builtins::f32" => f32,
-            "::core::builtins::f64" => f64,
-            "::core::builtins::bool" => bool,
-            "::core::builtins::uuid" => ::sidex::types::Uuid,
-            "::core::builtins::timestamp" => ::sidex::types::Timestamp,
-            "::core::builtins::date" => ::sidex::types::Date,
-            "::core::builtins::json" => ::sidex::types::JsonValue,
-            "::core::builtins::Sequence" => ::sidex::types::Seq,
-            "::core::builtins::Map" => ::sidex::types::Map,
-        };
-    }
 }

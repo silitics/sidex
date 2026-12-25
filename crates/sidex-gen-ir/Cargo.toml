@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-edition = "2021"
+edition.workspace = true
 
 [dependencies]
 sidex-gen.workspace = true

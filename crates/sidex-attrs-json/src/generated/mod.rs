@@ -7,7 +7,8 @@ pub mod attrs {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "JSON-specific attributes that may be applied to an `opaque` definition.\n\nSource form: `#[json(type = \"string|null\", schema = \"/path\")]`.\n"]
     #[derive(Clone, Debug)]
@@ -28,7 +29,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpaqueTypeAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -50,7 +50,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpaqueTypeAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -96,7 +95,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RecordTypeAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -113,7 +111,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RecordTypeAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -158,7 +155,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for FieldAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -190,7 +186,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for FieldAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -258,7 +253,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for VariantTypeAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -290,7 +284,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for VariantTypeAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -356,7 +349,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for VariantAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -388,7 +380,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for VariantAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

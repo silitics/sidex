@@ -1,126 +1,107 @@
-//! The `fmt` command — autoformatter for Sidex schemas.
+//! The command `fmt`.
 
+use std::env;
+use std::fs;
+use std::io;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::Parser;
 use eyre::Result;
+use eyre::WrapErr;
 use sidex_core::bundle;
+use sidex_core::ir;
 use sidex_fmt::FormatOptions;
 
-#[derive(Parser, Debug)]
-pub struct FmtArgs {
+use crate::compile::locate_bundle;
+
+#[derive(Debug, Parser)]
+pub(crate) struct FmtArgs {
     /// Files or directories to format. When empty, formats every `.sidex`
     /// schema in the current bundle.
-    pub paths: Vec<PathBuf>,
+    paths: Vec<PathBuf>,
     /// Check formatting without writing changes. Exits with status 1 if any
     /// file would change.
     #[clap(long)]
-    pub check: bool,
+    check: bool,
 }
 
-pub fn exec(args: &FmtArgs) -> Result<()> {
-    let opts = format_options_from_cwd()?;
+pub(crate) fn run(args: &FmtArgs) -> Result<ExitCode> {
+    let files = if args.paths.is_empty() {
+        bundle::schema_paths(&locate_bundle(&env::current_dir()?)?)?
+    } else {
+        collect_files(&args.paths)?
+    };
+    eyre::ensure!(!files.is_empty(), "no `.sidex` files to format");
 
-    let files = collect_files(&args.paths)?;
-    if files.is_empty() {
-        eyre::bail!("no `.sidex` files to format");
-    }
-
-    let mut diff_count = 0;
-    let mut error_count = 0;
-
+    let mut stdout = io::stdout().lock();
+    let mut changed = 0;
+    let mut failed = 0;
     for file in &files {
-        let src = std::fs::read_to_string(file)?;
-        match sidex_fmt::format_with(&src, &opts) {
-            Ok(out) => {
-                if out != src {
-                    diff_count += 1;
-                    if args.check {
-                        println!("would reformat: {}", file.display());
-                    } else {
-                        std::fs::write(file, &out)?;
-                        println!("formatted: {}", file.display());
-                    }
-                }
+        let text = fs::read_to_string(file)
+            .wrap_err_with(|| format!("cannot read `{}`", file.display()))?;
+        match sidex_fmt::format(&text, &FormatOptions::default()) {
+            Ok(formatted) if formatted == text => {}
+            Ok(_) if args.check => {
+                changed += 1;
+                writeln!(stdout, "would reformat: {}", file.display())?;
             }
-            Err(err) => {
-                eprintln!("error: {}: {}", file.display(), err);
-                error_count += 1;
+            Ok(formatted) => {
+                changed += 1;
+                fs::write(file, formatted)
+                    .wrap_err_with(|| format!("cannot write `{}`", file.display()))?;
+                writeln!(stdout, "formatted: {}", file.display())?;
+            }
+            Err(error) => {
+                failed += 1;
+                let origin = file.display().to_string();
+                let source = ir::Source::new().with_text(Some(text));
+                error.report().eprint(&[source.with_origin(Some(origin))])?;
             }
         }
     }
 
-    if error_count > 0 {
-        eprintln!("{} file(s) failed to format", error_count);
-        std::process::exit(2);
+    if failed > 0 {
+        eprintln!("{failed} file(s) failed to format");
+        return Ok(ExitCode::from(2));
     }
-
-    if args.check {
-        if diff_count > 0 {
-            eprintln!("{} file(s) would be reformatted", diff_count);
-            std::process::exit(1);
-        }
-        println!("✅ {} file(s) already formatted", files.len());
-    } else if diff_count == 0 {
-        println!("✅ {} file(s) already formatted", files.len());
+    if args.check && changed > 0 {
+        eprintln!("{changed} file(s) would be reformatted");
+        return Ok(ExitCode::FAILURE);
     }
-
-    Ok(())
+    if changed == 0 {
+        writeln!(stdout, "✅ {} file(s) already formatted", files.len())?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
-/// Build [`FormatOptions`] from the current working directory's bundle, if
-/// one is reachable. Bundle dependencies populate `external_bundles` so that
-/// imports referencing them sub-group correctly.
-fn format_options_from_cwd() -> Result<FormatOptions> {
-    let mut opts = FormatOptions::default();
-    let cwd = std::env::current_dir()?;
-    if let Some(bundle_path) = bundle::try_locate_bundle(&cwd)?
-        && let Ok(manifest) = bundle::try_load_manifest(&bundle_path)
-    {
-        for (name, _) in manifest.dependencies() {
-            opts.external_bundles.push(name.to_owned());
-        }
-    }
-    opts.external_bundles.sort();
-    opts.external_bundles.dedup();
-    Ok(opts)
-}
-
-/// Resolve a list of input paths to a flat list of `.sidex` file paths. When
-/// `paths` is empty, falls back to schemas in the enclosing bundle.
+/// Replaces directories in `paths` by the schemas they contain.
 fn collect_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    if paths.is_empty() {
-        let cwd = std::env::current_dir()?;
-        let bundle_path = bundle::try_locate_bundle(&cwd)?
-            .ok_or_else(|| eyre::eyre!("no `.sidex` files passed and no bundle found"))?;
-        let mut out = Vec::new();
-        for entry in bundle::iter_schemas(&bundle_path)? {
-            out.push(entry?);
-        }
-        return Ok(out);
-    }
-    let mut out = Vec::new();
+    let mut files = Vec::new();
     for path in paths {
         if path.is_dir() {
-            walk_dir_collect_sidex(path, &mut out)?;
+            collect_schemas(path, &mut files)?;
         } else if path.is_file() {
-            out.push(path.clone());
+            files.push(path.clone());
         } else {
-            eyre::bail!("path does not exist: {}", path.display());
+            eyre::bail!("`{}` does not exist", path.display());
         }
     }
-    Ok(out)
+    Ok(files)
 }
 
-fn walk_dir_collect_sidex(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
+fn collect_schemas(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+    let entries = fs::read_dir(dir).and_then(Iterator::collect::<Result<Vec<_>, _>>);
+    let mut entries = entries.wrap_err_with(|| format!("cannot read `{}`", dir.display()))?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
         let path = entry.path();
         if entry.file_type()?.is_dir() {
-            walk_dir_collect_sidex(&path, out)?;
-        } else if path.extension().and_then(|s| s.to_str()) == Some("sidex") {
-            out.push(path);
+            collect_schemas(&path, files)?;
+        } else if path.extension().is_some_and(|ext| ext == "sidex") {
+            files.push(path);
         }
     }
     Ok(())

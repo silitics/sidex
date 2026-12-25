@@ -32,9 +32,12 @@ Each attribute is one rule; repeated attributes accumulate. `_` is the validated
 
 ## Enable the Generators
 
-Generated Rust types carry their rules, and the `sidex` crate checks them with its `validation` feature, which is enabled by default. TypeScript validators need the `validate` plugin:
+Generated Rust types carry their rules, and the `sidex` crate checks them with its `validation` feature, which is enabled by default. The `builder` plugin adds the constructors that this guide uses. TypeScript validators need the `validate` plugin:
 
 ```toml
+[backend.rust]
+plugins = ["builder"]
+
 [backend.ts]
 plugins = ["validate"]
 ```
@@ -45,14 +48,14 @@ sidex generate rust generated/rust
 sidex generate ts generated/ts
 ```
 
-`sidex check` parses and checks validation expressions, including invalid or unsupported regex patterns. Generation and application compilation remain necessary to verify target-specific expressions.
+`sidex check` rejects invalid expressions and patterns. The TypeScript generator also rejects rules that do not apply to the type of the value. In Rust, such rules fail with the code `invalid_rule` when you validate a value.
 
 TypeScript code needs `@sidex/validate` alongside `@sidex/types`.
 
 ## Validate in Rust
 
 ```rust
-let user = User::new("".into(), 30);
+let user = User::new("", 30);
 
 if let Err(report) = sidex::validation::validate(&user) {
     for error in report.errors() {
@@ -61,7 +64,7 @@ if let Err(report) = sidex::validation::validate(&user) {
 }
 ```
 
-`validate` checks the rules of a value and of every value nested in it, such as the rules of a `Slug` in a field. A report contains every violated rule.
+`validate` checks the rules of a value and of every value nested in it, such as the rules of a `Slug` in a field or a map key. A report contains every violated rule.
 
 Constructors and decoding do not check rules.
 
@@ -119,11 +122,15 @@ if (User.is(input)) {
 
 `_.size` counts Unicode code points for strings, bytes for `bytes`, elements for sequences, and entries for maps. JavaScript's native `String.length` counts UTF-16 code units and can differ from this count.
 
-Use regex syntax supported by both JavaScript and Rust's `regex` crate. Backreferences and lookaround are rejected. Logical operators, arithmetic, and format functions such as `is_email` are not built-in validation syntax.
+An operand is `_`, a member such as `_.min_value` or `_.owner.name`, a number, or a string. Members use the names of the schema, and wrappers are transparent. A comparison with an absent optional member holds. Logical operators, arithmetic, and other functions are not supported.
+
+Patterns have the syntax of Rust's [`regex` crate](https://docs.rs/regex/latest/regex/#syntax). A pattern matches if it occurs anywhere in the string, so use `^` and `$` to match the entire string. Backreferences and lookaround are not supported.
+
+The TypeScript generator translates patterns to JavaScript, so `.` matches any code point except a newline and `\d` matches all Unicode digits. It rejects patterns with inline flags such as `(?i)`, class operators, nested classes, and Unicode classes other than general categories such as `\p{Lu}`. The word boundary `\b` only considers ASCII characters in JavaScript.
 
 ## Error Reports
 
-Errors carry a path, a stable code, and a human-readable message. Paths locate the value by field names and indices. Common codes include `min`, `max`, `eq`, `ne`, `min_size`, `max_size`, and `regex`. Other comparisons, such as comparisons of two fields, use `invalid`.
+Errors carry a path, a stable code, and a human-readable message. Paths locate the value by field names and indices. Common codes include `min`, `max`, `eq`, `ne`, `min_size`, `max_size`, and `regex`. Other comparisons, such as comparisons with a field, use `invalid`.
 
 Override a message or code when the constraint has a domain-specific meaning:
 

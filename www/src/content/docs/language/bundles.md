@@ -52,6 +52,8 @@ record Project {
 
 Imports without a leading `::` are relative to the current bundle. Group imports share a prefix; `import users::*` imports all definitions from a schema. Prefer explicit names when they make dependencies easier to see.
 
+Names must be unique within a schema. A name refers to a definition in the schema, an explicit import, or an import with `*`, in this order of precedence. If several imports with `*` contain a name, import the one to use explicitly.
+
 ## Depend on Another Bundle
 
 Add a path dependency relative to the bundle directory:
@@ -100,4 +102,4 @@ record Profile {
 }
 ```
 
-`//!` comments document a schema. `///` comments document the next definition, field, or variant case. Ordinary `//` comments stay in the source and do not become generated documentation.
+`//!` comments document a schema. `///` comments document the next definition, field, or variant case. Ordinary `//` comments stay in the source and do not become generated documentation. The Rust generators mark code blocks without a language as `text`, so Rustdoc does not compile them as tests.

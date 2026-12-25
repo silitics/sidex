@@ -1,0 +1,25 @@
+---
+source: crates/sidex-fmt/tests/format.rs
+expression: "format(\"\nimport /* 1 */ a::{ // 2\n    b, /* 3 */\n    c\n}\nalias /* 4 */ A /* 5 */ : string\nrecord /* 6 */ B /* 7 */ {\n    a /* 8 */ : /* 9 */ string /* 10 */,\n    #[json(\n        // 11\n        rename = \\\"x\\\",\n    )]\n    b: string,\n}\n\")"
+---
+/* 1 */
+// 2
+/* 3 */
+import a::b
+import a::c
+
+/* 4 */
+/* 5 */
+alias A: string
+
+/* 6 */
+record B {
+    /* 7 */
+    /* 8 */
+    /* 9 */
+    a: string,
+    /* 10 */
+    // 11
+    #[json(rename = "x")]
+    b: string,
+}

@@ -30,13 +30,14 @@ Place the task bundle in a `models` directory next to your application's `Cargo.
 
 ```toml title="Cargo.toml"
 [dependencies]
-sidex = "0.1"
+serde = "1"
+sidex = { version = "0.6", features = ["serde-1"] }
 
 [build-dependencies]
-sidex-build-rs = "0.1"
+sidex-build-rs = "0.6"
 ```
 
-The `sidex` crate provides the runtime used by generated code. `sidex-build-rs` loads bundles during the build and places generated modules in Cargo's output directory.
+The `sidex` crate provides the runtime used by generated code. The `serde` plugin needs its feature `serde-1` and the `serde` crate. `sidex-build-rs` loads bundles during the build and places generated modules in Cargo's output directory.
 
 ```rust title="build.rs"
 fn main() {

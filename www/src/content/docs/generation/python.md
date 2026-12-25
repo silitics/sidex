@@ -4,7 +4,7 @@ description: Parse and serialize shared models with Pydantic.
 order: 3
 ---
 
-The Python generator produces a typed package built on Pydantic 2. Records become models, wrappers become root models, variants get case models and JSON adapters. Variant cases that encode as bare strings become string literals. It also emits a `py.typed` marker for type checkers.
+The Python generator produces a typed package built on Pydantic 2. Records become models, aliases and wrappers become type aliases, and variants become unions of case models. Variant cases that encode as bare strings become string literals. It also emits a `py.typed` marker for type checkers.
 
 ## Generate a Package
 
@@ -12,7 +12,7 @@ Generate the [task bundle](/sidex/docs/getting-started/) into a Python package d
 
 ```sh
 sidex generate py task_models
-python -m pip install "pydantic>=2.5"
+python -m pip install "pydantic>=2.11"
 ```
 
 Generated model modules and their vendored `_sidex.py` runtime support `mypy --strict` without module exclusions.
@@ -37,9 +37,13 @@ print(encoded)
 
 Pydantic validates incoming values according to its model configuration. `by_alias=True` writes JSON field names. Generated models omit optional fields whose value is `None` by default. Required nullable fields and `null` inside JSON values, sequences, and maps are preserved. Passing `exclude_none=True` is unnecessary and also drops required fields whose value is `None`.
 
-Booleans and integers require their JSON types, and integers must fit the declared range, like in the other runtimes. Only 64-bit integers also accept decimal strings. This keeps implicitly tagged variants from interpreting `1` as a boolean or `300` as a `u8`.
+Booleans and integers require their JSON types, and integers must fit the declared range, like in the other runtimes. Only 64-bit integers also accept decimal strings. This keeps implicitly tagged variants from interpreting `1` as a boolean or `300` as a `u8`. In JSON, the keys of maps with integer keys are decimal strings.
 
-Python models use Python field identifiers. JSON aliases follow Sidex's naming rules, which default to camelCase. Do not assume that Python's field name is also the wire key.
+Python's `datetime` types only cover the years 1 to 9999, so models reject other timestamps and dates.
+
+Attributes have the field's name in `snake_case`, and JSON keys follow Sidex's naming rules, which default to camelCase. Constructors take attribute names, so models also accept them as keys when they read JSON.
+
+An attribute ends with `_` if its name is a keyword, already taken, used by the annotations in its module, or the JSON key of another field. For example, the field `list` becomes `list_`, and its JSON key stays `list`.
 
 ## Inline Fields
 
@@ -85,13 +89,13 @@ value = adapter.validate_json('{"state":"Complete","value":"done"}')
 encoded = adapter.dump_json(value, by_alias=True)
 ```
 
-The adapter applies the wire representation specified by the schema. For wrappers, access the wrapped value through the Pydantic root model's `root` property.
+The adapter applies the wire representation specified by the schema. A wrapper is an alias of the wrapped type, so use `TypeAdapter` for wrappers as well.
 
 ## Access a Case Payload
 
 Generated cases with a payload provide a `payload()` method. For an internally
 tagged record case, the fields are inlined in the case model. `payload()`
-constructs a fresh instance of the original record. A record field named `payload` becomes `payload_` in a case model to keep the method available:
+constructs a fresh instance of the original record. Fields that conflict with the tag or the method end with `_` in the case model, such as `payload_`:
 
 ```sidex
 record Point {
@@ -182,7 +186,7 @@ assert architecture.payload() == "Riscv64"
 opaque UserId
 ```
 
-The generator imports the native module and uses its type. Your Python environment must provide that module. Without a Python mapping, opaque types fall back to their JSON shape.
+The generator imports the native module and uses its type. Your Python environment must provide that module. Without a Python mapping, opaque types have the types in their `json` attribute, or hold any JSON value.
 
 Set `opaque_lowering = "json"` to ignore native Python mappings, for example when testing raw JSON round trips:
 

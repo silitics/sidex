@@ -1,0 +1,189 @@
+# Documents that all runtimes must treat alike, by the type in `schemas/conformance.sidex`:
+#
+# - `canonical` documents decode and encode to the same document again.
+# - `accepted` documents decode and encode to the second document of the pair.
+# - `rejected` documents do not decode.
+
+[Scalars]
+canonical = [
+    '{}',
+    '{"bool":true,"i8":-128,"u32":4294967295}',
+    '{"i64":9007199254740991}',
+    '{"i64":"9223372036854775807"}',
+    '{"u64":"18446744073709551615"}',
+    '{"f32":0.1}',
+    '{"f32":3.4028235e38}',
+    '{"f32":"NaN"}',
+    '{"f64":5e-324}',
+    '{"f64":"+Infinity"}',
+    '{"f64":"-Infinity"}',
+    '{"string":"\ud83d\ude00\u0000"}',
+    '{"bytes":""}',
+    '{"bytes":"Zg=="}',
+    '{"uuid":"67e55044-10b1-426f-9247-bb680e5fe0c8"}',
+    '{"timestamp":"2026-10-12T08:30:00Z"}',
+    '{"timestamp":"2026-10-12T08:30:00.123456789Z"}',
+    '{"timestamp":"0001-01-01T00:00:00Z"}',
+    '{"timestamp":"1969-12-31T23:59:59.999999999Z"}',
+    '{"date":"2026-10-12"}',
+    '{"any":{"a":[null,1.5,"x"]}}',
+]
+accepted = [
+    ['{"i64":"9007199254740991"}', '{"i64":9007199254740991}'],
+    ['{"i64":"+5"}', '{"i64":5}'],
+    ['{"i64":"007"}', '{"i64":7}'],
+    ['{"f64":"Infinity"}', '{"f64":"+Infinity"}'],
+    ['{"bytes":"Zg"}', '{"bytes":"Zg=="}'],
+    ['{"bytes":"Zg="}', '{"bytes":"Zg=="}'],
+    ['{"uuid":"67E55044-10B1-426F-9247-BB680E5FE0C8"}', '{"uuid":"67e55044-10b1-426f-9247-bb680e5fe0c8"}'],
+    ['{"timestamp":"2026-10-12T10:30:00.000000001+02:00"}', '{"timestamp":"2026-10-12T08:30:00.000000001Z"}'],
+    ['{"timestamp":"2026-10-12T10:30:00+02"}', '{"timestamp":"2026-10-12T08:30:00Z"}'],
+    ['{"timestamp":"2026-10-12T10:30:00+0200"}', '{"timestamp":"2026-10-12T08:30:00Z"}'],
+    ['{"timestamp":"2026-10-12 08:30:00.123456Z"}', '{"timestamp":"2026-10-12T08:30:00.123456Z"}'],
+    ['{"timestamp":"2026-10-12t08:30:00,25z"}', '{"timestamp":"2026-10-12T08:30:00.25Z"}'],
+    ['{"unknown":1}', '{}'],
+]
+rejected = [
+    '{"bool":1}',
+    '{"bool":"true"}',
+    '{"i8":128}',
+    '{"i8":"1"}',
+    '{"i8":true}',
+    '{"u32":-1}',
+    '{"u32":1.5}',
+    '{"i64":"9223372036854775808"}',
+    '{"i64":" 5"}',
+    '{"i64":"1_0"}',
+    '{"i64":"٣"}',
+    '{"i64":""}',
+    '{"u64":"-1"}',
+    '{"f32":1e39}',
+    '{"f32":"1.5"}',
+    '{"f64":"inf"}',
+    '{"f64":true}',
+    '{"string":5}',
+    '{"string":"\ud800"}',
+    '{"bytes":"Z"}',
+    '{"bytes":"Zh=="}',
+    '{"bytes":"===="}',
+    '{"bytes":"Zg==Zg=="}',
+    '{"bytes":"-_8="}',
+    '{"bytes":"Zg==\n"}',
+    '{"uuid":"67e5504410b1426f9247bb680e5fe0c8"}',
+    '{"uuid":"{67e55044-10b1-426f-9247-bb680e5fe0c8}"}',
+    '{"timestamp":0}',
+    '{"timestamp":"1700000000"}',
+    '{"timestamp":"2026-10-12"}',
+    '{"timestamp":"2026-10-12T08:30:00"}',
+    '{"timestamp":"2026-10-12T08:30:00.1234567891Z"}',
+    '{"timestamp":"2026-10-12T08:30:00Z\n"}',
+    '{"date":0}',
+    '{"date":"86400"}',
+    '{"date":"2026-02-30"}',
+    '{"date":"2026-1-1"}',
+    '{"any":"\ud800"}',
+    '[]',
+    'null',
+]
+
+[Keys]
+canonical = [
+    '{"i8":{"-128":true,"127":false}}',
+    '{"u64":{"18446744073709551615":true}}',
+    '{"idx":{"0":true}}',
+    '{"uuid":{"67e55044-10b1-426f-9247-bb680e5fe0c8":true}}',
+    '{"timestamp":{"2026-10-12T08:30:00.123456789Z":true}}',
+    '{"date":{"2026-10-12":true}}',
+    '{"wrapper":{"5":true}}',
+]
+accepted = [
+    ['{"timestamp":{"2026-10-12T10:30:00+02:00":true}}', '{"timestamp":{"2026-10-12T08:30:00Z":true}}'],
+]
+rejected = [
+    '{"i8":{"128":true}}',
+    '{"i8":{"1.0":true}}',
+    '{"i8":{" 1":true}}',
+    '{"i8":{"1_0":true}}',
+    '{"u64":{"18446744073709551616":true}}',
+    '{"uuid":{"x":true}}',
+    '{"timestamp":{"5":true}}',
+    '{"date":{"0":true}}',
+    '{"wrapper":{"a":true}}',
+]
+
+[Collections]
+canonical = [
+    '{"lists":[["a","b"],[1,2],[]],"objects":[{"a":"x"},{"a":1},{}]}',
+]
+rejected = [
+    '{"lists":[["a",1]],"objects":[]}',
+    '{"lists":[],"objects":[{"a":"x","b":1}]}',
+]
+
+[Text]
+canonical = [
+    '"67e55044-10b1-426f-9247-bb680e5fe0c8"',
+    '"67e5504410b1426f9247bb680e5fe0c8"',
+    '"2026-10-12T08:30:00Z"',
+    '"2026-10-12"',
+    '5',
+    '"5"',
+    '"1700000000"',
+    '"Zg=="',
+    '"hello"',
+    '"2026-10-12T00:00:00"',
+]
+rejected = ['-1', 'true', '1.5']
+
+[Generics]
+canonical = [
+    '{"record":{"tag":"Known","x":1}}',
+    '{"record":{"tag":"Many","content":[{"x":1}]}}',
+    '{"record":{"tag":"Empty"}}',
+    '{"alias":{"tag":"Known","x":1}}',
+    '{"wrapper":{"tag":"Known","content":{"x":1}}}',
+    '{"scalar":{"tag":"Known","content":1}}',
+    '{"holder":{"value":{"tag":"Known","x":1}}}',
+]
+rejected = [
+    '{"record":{"tag":"Known","content":{"x":1}}}',
+    '{"wrapper":{"tag":"Known","x":1}}',
+    '{"scalar":{"tag":"Known"}}',
+]
+
+[External]
+canonical = ['{"Number":1}', '"Empty"']
+accepted = [
+    ['{"Number":1,"Number":2}', '{"Number":2}'],
+]
+rejected = ['{}', '{"Number":1,"Empty":2}', '{"Empty":null}', '"Number"', '{"Other":1}']
+
+[ExternalFallback]
+canonical = [
+    '{"Number":1}',
+    '"Empty"',
+    '{}',
+    '{"Number":1,"Empty":2}',
+    '"Unknown"',
+    '{"Unknown":1}',
+    'null',
+]
+rejected = ['{"Number":"x"}', '"Number"', '{"Empty":null}']
+
+[Fallback]
+canonical = ['{"tag":"Known","content":1}', '{"x":0.5,"y":1.5}', '"text"']
+accepted = [
+    ['{"tag":"Unknown","x":0.5,"y":1.5}', '{"x":0.5,"y":1.5}'],
+]
+rejected = ['{"tag":"Known","content":"x"}', '{"tag":"Unknown"}', '1']
+
+[Swapped]
+canonical = [
+    '{"id":"a"}',
+    '{"user_id":"b"}',
+    '{"id":"a","user_id":"b"}',
+]
+
+[Inline]
+canonical = ['{"x":1,"point":"label"}']
+rejected = ['{"x":1}', '{"point":{"x":1}}']

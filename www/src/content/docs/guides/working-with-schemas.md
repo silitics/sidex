@@ -52,7 +52,7 @@ sidex json generate tasks::task::Task \
 
 The generator follows the type structure and JSON mapping. It does not solve `#[validate(...)]` constraints, so a generated value may fail application validation. A depth bound prefers terminating recursive choices; a model without a terminating path cannot produce a finite value.
 
-See the [CLI reference](/sidex/docs/reference/cli/#json-generate) for numeric representation flags.
+See the [CLI reference](/sidex/docs/reference/cli/#json-generate) for all options.
 
 ## Override a Backend Setting
 
@@ -80,6 +80,6 @@ sidex generate ir generated/ir
 sidex validate-ir generated/ir/ir.json
 ```
 
-IR output contains resolved types, source metadata, and parsed attributes. `validate-ir` deserializes the file and requires its text to match compact reserialization exactly. Pretty-printing changes the text and fails this check. Unordered metadata maps can also change key order during reserialization, so the current command can reject generated IR.
+IR output contains resolved types, source metadata, and parsed attributes. `validate-ir` deserializes the file and requires its text to match compact reserialization exactly. Pretty-printing changes the text and fails this check.
 
 The command is a developer check for generated IR files, not a validator for application JSON.

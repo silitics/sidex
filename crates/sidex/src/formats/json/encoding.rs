@@ -5,6 +5,7 @@ use base64::Engine;
 use super::Tagging;
 use super::repr::BASE64;
 use super::repr::non_finite;
+use super::repr::widen;
 use super::repr::with_display;
 use crate::encode::EncodeError;
 use crate::encode::MapView;
@@ -21,13 +22,13 @@ use crate::types::Map;
 use crate::types::Str;
 
 /// Callback receiving a view of a JSON value.
-pub(super) type ViewFn<'f> = dyn FnMut(ValueView<'_>) -> Result<(), EncodeError> + 'f;
+pub(crate) type ViewFn<'f> = dyn FnMut(ValueView<'_>) -> Result<(), EncodeError> + 'f;
 
 /// Callback receiving an entry of a map.
 type EntryFn<'f> = dyn FnMut(&str, ValueView<'_>) -> Result<(), EncodeError> + 'f;
 
 /// Maps a typed view to a JSON value view and passes it to `f`.
-pub(super) fn view(view: &View<'_>, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
+pub(crate) fn view(view: &View<'_>, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
     match view {
         View::Bool(value) => f(ValueView::Bool(*value)),
         View::I8(value) => f(ValueView::Int((*value).into())),
@@ -83,12 +84,7 @@ fn float32(value: f32, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
     if !value.is_finite() {
         return f(ValueView::String(non_finite(value.into())));
     }
-    // Converting with `as` would turn `0.1` into `0.10000000149011612`. Going
-    // through the shortest decimal of the `f32` keeps `0.1`, which denotes the
-    // same `f32` when read back.
-    let value = with_display(value, |text| text.parse::<f64>())
-        .expect("finite floats format as parsable decimals");
-    f(ValueView::Float(value))
+    f(ValueView::Float(widen(value)))
 }
 
 fn variant(variant: &dyn VariantView, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
@@ -178,7 +174,7 @@ fn value(value: &JsonValue, f: &mut ViewFn<'_>) -> Result<(), EncodeError> {
 }
 
 /// Passes the text of a map key to `f`.
-fn key(
+pub(crate) fn with_map_key(
     key: &View<'_>,
     f: &mut dyn FnMut(&str) -> Result<(), EncodeError>,
 ) -> Result<(), EncodeError> {
@@ -234,7 +230,7 @@ impl ValueMapView for MappedMap<'_> {
 
     fn each(&self, f: &mut EntryFn<'_>) -> Result<(), EncodeError> {
         self.0.each(&mut |map_key, map_value| {
-            key(&map_key, &mut |text| {
+            with_map_key(&map_key, &mut |text| {
                 view(&map_value, &mut |item| f(text, item))
             })
         })

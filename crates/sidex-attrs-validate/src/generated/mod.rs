@@ -7,12 +7,13 @@ pub mod attrs {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "One validation rule attached to a field.\n\nSource form:\n\n```sidex\n#[validate({ 0 <= _ <= 100 })]\n#[validate({ 1 <= _.size }, message = \"Required.\")]\n#[validate({ matches(_, \"...\") }, message = \"...\", code = \"format:phone\")]\n```\n"]
     #[derive(Clone, Debug)]
     pub struct FieldRule {
-        #[doc = "The rule expression captured verbatim. Plugins parse this body with\nthe validation expression grammar.\n"]
+        #[doc = "The tokens of the rule expression. Plugins parse this body with\nthe validation expression grammar.\n"]
         pub expr: ::sidex_ir::TokensValue,
         #[doc = "Optional human-readable message. When unset, the runtime picks a\ndefault keyed on the resolved error code (e.g. `\"Value must be at\nleast 1 character.\"` for `min_length`).\n"]
         pub message: ::std::option::Option<::std::string::String>,
@@ -21,7 +22,7 @@ pub mod attrs {
     }
     #[automatically_derived]
     impl ::sidex::Shaped for FieldRule {
-        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::validate::attrs::FieldRule" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("expr" , :: sidex :: shape :: shape_of :: < :: sidex_ir :: TokensValue > ,) . with_docs ("The rule expression captured verbatim. Plugins parse this body with\nthe validation expression grammar.\n") , :: sidex :: shape :: FieldShape :: new ("message" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("Optional human-readable message. When unset, the runtime picks a\ndefault keyed on the resolved error code (e.g. `\"Value must be at\nleast 1 character.\"` for `min_length`).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("code" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("Override the error code emitted by recognized shapes (e.g. surface\na `regex` rule as `\"format:phone\"`).\n") . optional ()]))) . with_docs ("One validation rule attached to a field.\n\nSource form:\n\n```sidex\n#[validate({ 0 <= _ <= 100 })]\n#[validate({ 1 <= _.size }, message = \"Required.\")]\n#[validate({ matches(_, \"...\") }, message = \"...\", code = \"format:phone\")]\n```\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attrs" , args : & [:: sidex :: shape :: Attr :: Assign { path : "plugin" , value : :: sidex :: shape :: AttrValue :: String ("validate") } , :: sidex :: shape :: Attr :: Assign { path : "target" , value : :: sidex :: shape :: AttrValue :: Path ("field") } , :: sidex :: shape :: Attr :: Path ("repeated")] } , :: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "rename_all" , value : :: sidex :: shape :: AttrValue :: String ("snake_case") }] }]) ;
+        const SHAPE : & 'static :: sidex :: Shape = & :: sidex :: Shape :: new ("::validate::attrs::FieldRule" , :: sidex :: shape :: ShapeKind :: Record (:: sidex :: shape :: RecordShape :: new (& [:: sidex :: shape :: FieldShape :: new ("expr" , :: sidex :: shape :: shape_of :: < :: sidex_ir :: TokensValue > ,) . with_docs ("The tokens of the rule expression. Plugins parse this body with\nthe validation expression grammar.\n") , :: sidex :: shape :: FieldShape :: new ("message" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("Optional human-readable message. When unset, the runtime picks a\ndefault keyed on the resolved error code (e.g. `\"Value must be at\nleast 1 character.\"` for `min_length`).\n") . optional () , :: sidex :: shape :: FieldShape :: new ("code" , :: sidex :: shape :: shape_of :: < :: std :: string :: String > ,) . with_docs ("Override the error code emitted by recognized shapes (e.g. surface\na `regex` rule as `\"format:phone\"`).\n") . optional ()]))) . with_docs ("One validation rule attached to a field.\n\nSource form:\n\n```sidex\n#[validate({ 0 <= _ <= 100 })]\n#[validate({ 1 <= _.size }, message = \"Required.\")]\n#[validate({ matches(_, \"...\") }, message = \"...\", code = \"format:phone\")]\n```\n") . with_attrs (& [:: sidex :: shape :: Attr :: List { path : "attrs" , args : & [:: sidex :: shape :: Attr :: Assign { path : "plugin" , value : :: sidex :: shape :: AttrValue :: String ("validate") } , :: sidex :: shape :: Attr :: Assign { path : "target" , value : :: sidex :: shape :: AttrValue :: Path ("field") } , :: sidex :: shape :: Attr :: Path ("repeated")] } , :: sidex :: shape :: Attr :: List { path : "json" , args : & [:: sidex :: shape :: Attr :: Assign { path : "rename_all" , value : :: sidex :: shape :: AttrValue :: String ("snake_case") }] }]) ;
     }
     #[automatically_derived]
     impl ::sidex::Encode for FieldRule {
@@ -30,7 +31,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for FieldRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -53,7 +53,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for FieldRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -110,7 +109,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for RecordRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -133,7 +131,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for RecordRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -190,7 +187,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for WrapperRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -213,7 +209,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for WrapperRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,
@@ -270,7 +265,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpaqueRule {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -293,7 +287,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpaqueRule {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

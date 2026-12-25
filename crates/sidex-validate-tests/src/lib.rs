@@ -4,6 +4,8 @@
 //! `sidex-build-rs`. The generated types carry their rules in their shapes,
 //! which [`sidex::validation::validate`] checks.
 
+#![allow(missing_docs, reason = "the test bundle has no documentation")]
+
 sidex::include_bundle!(pub validate_tests);
 
 #[cfg(test)]
@@ -25,11 +27,6 @@ mod tests {
         }
     }
 
-    /// Returns the report of an invalid value.
-    fn report(user: &User) -> ValidationReport {
-        validate(user).expect_err("value should be invalid")
-    }
-
     /// Returns whether the report has an error with the given path and code.
     fn has_error(report: &ValidationReport, path: &str, code: &str) -> bool {
         report
@@ -38,98 +35,111 @@ mod tests {
             .any(|error| error.path().to_string() == path && error.code() == code)
     }
 
+    /// Rules apply to numbers and to the sizes of strings, sequences, and maps, and to
+    /// optional fields only if they are present.
     #[test]
-    fn user_with_valid_inputs_passes() {
+    fn field_rules() {
         validate(&ok_user()).unwrap();
-    }
-
-    #[test]
-    fn user_with_invalid_email_size_emits_min_size() {
-        let report = report(&User {
-            email: "".into(),
-            ..ok_user()
-        });
-        assert!(has_error(&report, "email", "min_size"), "{report}");
-        // The message of the rule replaces the default message.
-        assert!(
-            report
-                .errors()
-                .iter()
-                .any(|error| error.message() == "Email length is out of range."),
-            "{report}"
-        );
-    }
-
-    #[test]
-    fn user_with_oversized_email_emits_max_size() {
-        let report = report(&User {
-            email: "a".repeat(255).into(),
-            ..ok_user()
-        });
-        assert!(has_error(&report, "email", "max_size"), "{report}");
-    }
-
-    #[test]
-    fn user_with_age_out_of_range_emits_max() {
-        let report = report(&User {
-            age: 200,
-            ..ok_user()
-        });
-        assert!(has_error(&report, "age", "max"), "{report}");
-    }
-
-    #[test]
-    fn nickname_validates_only_when_present() {
         validate(&User {
             nickname: None,
             ..ok_user()
         })
         .unwrap();
 
-        let report = report(&User {
-            nickname: Some("".into()),
+        let tags = |count| (0..count).map(|i| format!("t{i}").into()).collect();
+        let attributes = |count| {
+            (0..count)
+                .map(|i| (format!("k{i}").into(), "".into()))
+                .collect()
+        };
+        for (user, path, code) in [
+            (
+                User {
+                    email: "".into(),
+                    ..ok_user()
+                },
+                "email",
+                "min_size",
+            ),
+            (
+                User {
+                    email: "a".repeat(255).into(),
+                    ..ok_user()
+                },
+                "email",
+                "max_size",
+            ),
+            (
+                User {
+                    age: 200,
+                    ..ok_user()
+                },
+                "age",
+                "max",
+            ),
+            (
+                User {
+                    nickname: Some("".into()),
+                    ..ok_user()
+                },
+                "nickname",
+                "min_size",
+            ),
+            (
+                User {
+                    tags: tags(0),
+                    ..ok_user()
+                },
+                "tags",
+                "min_size",
+            ),
+            (
+                User {
+                    tags: tags(16),
+                    ..ok_user()
+                },
+                "tags",
+                "max_size",
+            ),
+            (
+                User {
+                    attributes: attributes(40),
+                    ..ok_user()
+                },
+                "attributes",
+                "max_size",
+            ),
+        ] {
+            let report = validate(&user).unwrap_err();
+            assert!(has_error(&report, path, code), "{path} {code}: {report}");
+        }
+    }
+
+    /// The message of a rule replaces the default message.
+    #[test]
+    fn custom_message() {
+        let user = User {
+            email: "".into(),
             ..ok_user()
-        });
-        assert!(has_error(&report, "nickname", "min_size"), "{report}");
+        };
+        let report = validate(&user).unwrap_err();
+        assert_eq!(
+            report.errors()[0].message(),
+            "Email length is out of range."
+        );
     }
 
+    /// The errors of wrappers have the path of the wrapper.
     #[test]
-    fn empty_tag_list_emits_min_size() {
-        let report = report(&User {
-            tags: Seq::new(),
-            ..ok_user()
-        });
-        assert!(has_error(&report, "tags", "min_size"), "{report}");
-    }
-
-    #[test]
-    fn oversized_tag_list_emits_max_size() {
-        let tags = (0..16).map(|i| format!("t{i}").into()).collect();
-        let report = report(&User { tags, ..ok_user() });
-        assert!(has_error(&report, "tags", "max_size"), "{report}");
-    }
-
-    #[test]
-    fn oversized_attribute_map_emits_max_size() {
-        let attributes = (0..40)
-            .map(|i| (format!("k{i}").into(), "".into()))
-            .collect();
-        let report = report(&User {
-            attributes,
-            ..ok_user()
-        });
-        assert!(has_error(&report, "attributes", "max_size"), "{report}");
-    }
-
-    #[test]
-    fn wrapper_rules_apply_to_the_wrapped_value() {
+    fn wrapper_rules() {
         let report = validate(&Slug("a".repeat(65).into())).unwrap_err();
         assert!(has_error(&report, "", "max_size"), "{report}");
         validate(&Slug("hello-world".into())).unwrap();
     }
 
+    /// The code of a rule replaces the default code.
     #[test]
-    fn regex_with_code_override_threads_through() {
+    fn custom_code() {
         let report = validate(&CodeOnly {
             code: "lowercase".into(),
         })
@@ -141,13 +151,15 @@ mod tests {
         .unwrap();
     }
 
+    /// Reports contain all violations instead of only the first one.
     #[test]
     fn report_has_every_violation() {
-        let report = report(&User {
+        let report = validate(&User {
             email: "".into(),
             age: 200,
             ..ok_user()
-        });
+        })
+        .unwrap_err();
         assert!(has_error(&report, "email", "min_size"), "{report}");
         assert!(has_error(&report, "age", "max"), "{report}");
     }

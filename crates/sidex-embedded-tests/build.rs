@@ -1,3 +1,5 @@
+//! Generates the types for embedded targets.
+
 fn main() {
     sidex_build_rs::configure()
         .embedded()

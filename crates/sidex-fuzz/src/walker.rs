@@ -1,15 +1,8 @@
-//! Walks the Sidex IR to produce a JSON value matching a type's canonical
-//! JSON shape.
-//!
-//! The walker mirrors the layout decisions of `sidex-gen-json-schema`: variant
-//! tagging modes, record field renaming, opaque-type unions, and the builtin
-//! type roster. Anything that has a JSON schema also has a generator here.
+//! Generation of values by walking over the definitions of the IR.
 
 use serde_json::Map;
 use serde_json::Value;
-use sidex_attrs_json::JsonRecordTypeAttrs;
 use sidex_attrs_json::JsonTaggedAttr;
-use sidex_attrs_json::JsonVariantTypeAttrs;
 use sidex_attrs_json::field_attrs;
 use sidex_attrs_json::opaque_type_attrs;
 use sidex_attrs_json::record_type_attrs;
@@ -22,9 +15,13 @@ use sidex_diagnostics::Result;
 use sidex_ir as ir;
 
 use crate::config::Config;
+use crate::height::Heights;
+use crate::samples;
 use crate::source::Source;
 
-/// Generate a JSON value satisfying `typ` using the given source and config.
+/// Generates a value of `typ` with the choices drawn from `source`.
+///
+/// Fails if the type has no values of finite size or invalid attributes.
 pub fn generate(
     ir: &ir::Ir,
     typ: &ir::Type,
@@ -34,616 +31,310 @@ pub fn generate(
     let mut walker = Walker {
         ir,
         config,
+        source,
         depth: 0,
+        heights: Heights::new(ir),
     };
-    walker.gen_value(typ, source)
-}
-
-struct Walker<'a> {
-    ir: &'a ir::Ir,
-    config: &'a Config,
-    depth: usize,
-}
-
-impl<'a> Walker<'a> {
-    fn gen_value(&mut self, typ: &ir::Type, source: &mut Source) -> Result<Value> {
-        let typ = self.ir.resolve_aliases(typ);
-        match &typ.kind {
-            ir::TypeKind::TypeVar(_) => {
-                // Free type variable: emit a value drawn from the configured fallback
-                // JSON union. This lets users generate samples for generic types
-                // without having to specify substitutions explicitly.
-                let union = self.config.unbound_var_default.clone();
-                self.gen_from_union(&union, source)
-            }
-            ir::TypeKind::Instance(instance) => self.gen_instance(instance, source),
-        }
+    if !walker.has_values(typ)? {
+        let message = match ir.type_def(typ) {
+            Some(def) => format!("`{}` has no finite values", def.name.as_str()),
+            None => "the type has no finite values".to_owned(),
+        };
+        return Err(Box::new(Diagnostic::error(message)));
     }
+    walker.value(typ)
+}
 
-    fn gen_instance(&mut self, instance: &ir::InstanceType, source: &mut Source) -> Result<Value> {
+struct Walker<'g> {
+    ir: &'g ir::Ir,
+    config: &'g Config,
+    source: &'g mut Source,
+    /// Number of values containing the current one.
+    depth: usize,
+    /// Tells apart the types and cases that have values.
+    heights: Heights<'g>,
+}
+
+impl Walker<'_> {
+    /// Generates a value of the given type. Values of type variables are strings.
+    fn value(&mut self, typ: &ir::Type) -> Result<Value> {
+        let instance = match &typ.kind {
+            ir::TypeKind::TypeVar(_) => {
+                return Ok(self.json_value(&JsonUnionType::single(JsonType::String)));
+            }
+            ir::TypeKind::Instance(instance) => instance,
+        };
+        let args = &instance.subst;
         let def = &self.ir[instance.def];
         match &def.kind {
-            ir::DefKind::TypeAlias(_) => {
-                // Aliases are resolved in `gen`, so this branch is unreachable.
-                unreachable!("alias should have been resolved")
+            ir::DefKind::TypeAlias(alias) => self.value(&alias.aliased.substitute(args)),
+            ir::DefKind::WrapperType(wrapper) => self.value(&wrapper.wrapped.substitute(args)),
+            ir::DefKind::OpaqueType(_) => {
+                if let Some(builtin) = self.ir.builtin(def) {
+                    return self.builtin(builtin, args);
+                }
+                let typ = opaque_type_attrs(def)?.typ;
+                Ok(self.json_value(&typ.unwrap_or_else(|| JsonUnionType::single(JsonType::Any))))
             }
-            ir::DefKind::OpaqueType(_) => self.gen_opaque(instance, def, source),
-            ir::DefKind::RecordType(record) => self.gen_record(def, record, instance, source),
-            ir::DefKind::VariantType(variant) => self.gen_variant(def, variant, instance, source),
-            ir::DefKind::WrapperType(wrapper) => {
-                let wrapped = self.ir.apply_subst(&wrapper.wrapped, &instance.subst);
-                self.gen_value(&wrapped, source)
+            ir::DefKind::RecordType(record) => {
+                let mut fields = Map::new();
+                self.fill_record(def, record, args, &mut fields)?;
+                Ok(Value::Object(fields))
             }
+            ir::DefKind::VariantType(variant) => self.variant(def, variant, args),
         }
     }
 
-    fn gen_opaque(
-        &mut self,
-        instance: &ir::InstanceType,
-        def: &ir::Def,
-        source: &mut Source,
-    ) -> Result<Value> {
-        // Built-in container and primitive types are recognized by qualified path,
-        // matching `sidex-gen-json-schema`.
-        let qualified = qualified_path(self.ir, instance);
-        match qualified.as_str() {
-            "::core::builtins::Sequence" => return self.gen_sequence(instance, source),
-            "::core::builtins::Map" => return self.gen_map(instance, source),
-            "::core::builtins::bool" => return Ok(pick_bool(source)),
-            "::core::builtins::string" => return Ok(pick_string(source)),
-            "::core::builtins::bytes" => return Ok(pick_from(source, BYTES_TABLE)),
-            "::core::builtins::uuid" => return Ok(pick_from(source, UUID_TABLE)),
-            "::core::builtins::timestamp" => return Ok(pick_from(source, TIMESTAMP_TABLE)),
-            "::core::builtins::date" => return Ok(pick_from(source, DATE_TABLE)),
-            "::core::builtins::json" => return self.gen_any_value(source),
-            "::core::builtins::i8" => return Ok(pick_signed(source, I8_TABLE)),
-            "::core::builtins::i16" => return Ok(pick_signed(source, I16_TABLE)),
-            "::core::builtins::i32" => return Ok(pick_signed(source, I32_TABLE)),
-            "::core::builtins::i64" => return Ok(pick_int64(source, I64_TABLE)),
-            "::core::builtins::u8" => return Ok(pick_unsigned(source, U8_TABLE)),
-            "::core::builtins::u16" => return Ok(pick_unsigned(source, U16_TABLE)),
-            "::core::builtins::u32" => return Ok(pick_unsigned(source, U32_TABLE)),
-            "::core::builtins::u64" => return Ok(pick_int64(source, U64_TABLE)),
-            "::core::builtins::idx" => return Ok(pick_unsigned(source, IDX_TABLE)),
-            "::core::builtins::f32" => return Ok(draw_float_f32(source)),
-            "::core::builtins::f64" => return Ok(draw_float(source, FLOAT_F64_FINITE_TABLE)),
-            _ => {}
+    /// Generates a value of a builtin with the given type arguments.
+    fn builtin(&mut self, builtin: ir::Builtin, args: &[ir::Type]) -> Result<Value> {
+        if let Some(value) = samples::builtin(builtin, self.source) {
+            return Ok(value);
         }
-        // User-defined opaque: the contract is the `json` attribute's union type.
-        let attrs = opaque_type_attrs(def)?;
-        let union = attrs.typ.unwrap_or_else(|| {
-            JsonUnionType {
-                types: std::iter::once(JsonType::Any).collect(),
+        match (builtin, args) {
+            (ir::Builtin::Sequence, [element]) => {
+                let len = self.collection_len(&[element])?;
+                self.nested(|walker| (0..len).map(|_| walker.value(element)).collect())
             }
-        });
-        self.gen_from_union(&union, source)
+            (ir::Builtin::Map, [key, value]) => {
+                let len = self.collection_len(&[key, value])?;
+                self.nested(|walker| {
+                    let entries = (0..len)
+                        .map(|_| Ok((walker.map_key(key)?, walker.value(value)?)))
+                        .collect::<Result<Map<_, _>>>()?;
+                    Ok(Value::Object(entries))
+                })
+            }
+            _ => Ok(self.json_value(&JsonUnionType::single(JsonType::Any))),
+        }
     }
 
-    fn gen_from_union(&mut self, union: &JsonUnionType, source: &mut Source) -> Result<Value> {
-        // Pick one member of the declared union, then generate a value of that
-        // JSON type. For `any`, fall through to a depth-budgeted free draw. The
-        // members are sorted, so that seeds reproduce samples.
-        let members = union.types_sorted();
-        let chosen = members[source.draw_choice(members.len())];
-        Ok(match chosen {
-            // Opaques declared as `Number` give no width — assume the wider
-            // f64 contract. JSON numbers are finite.
-            JsonType::Number => json_f64(pick_raw(source, FLOAT_F64_FINITE_TABLE)),
-            JsonType::Boolean => pick_bool(source),
-            JsonType::String => pick_string(source),
-            JsonType::Null => Value::Null,
-            JsonType::Object => {
-                let len = source.draw_len(self.config.max_collection_len);
-                let mut map = Map::new();
-                for _ in 0..len {
-                    // Object keys are themselves drawn from the string table, so the
-                    // empty key, escape-heavy keys, and non-ASCII keys all show up.
-                    let key = pick_string_raw(source).to_owned();
-                    map.insert(key, self.gen_any_value(source)?);
+    /// Generates a map key of the given type.
+    fn map_key(&mut self, typ: &ir::Type) -> Result<String> {
+        let typ = self.ir.resolve_aliases(typ);
+        let value = match &typ.kind {
+            ir::TypeKind::TypeVar(_) => return Ok(self.string_key()),
+            ir::TypeKind::Instance(instance) => {
+                let def = &self.ir[instance.def];
+                if let ir::DefKind::WrapperType(wrapper) = &def.kind {
+                    return self.map_key(&wrapper.wrapped.substitute(&instance.subst));
                 }
-                Value::Object(map)
-            }
-            JsonType::Array => {
-                let len = source.draw_len(self.config.max_collection_len);
-                let mut arr = Vec::with_capacity(len);
-                for _ in 0..len {
-                    arr.push(self.gen_any_value(source)?);
+                match self.ir.builtin(def) {
+                    Some(ir::Builtin::String) => return Ok(self.string_key()),
+                    _ => self.value(&typ)?,
                 }
-                Value::Array(arr)
             }
-            JsonType::Any => self.gen_any_value(source)?,
+        };
+        Ok(match value {
+            Value::String(key) => key,
+            value => value.to_string(),
         })
     }
 
-    fn gen_any_value(&mut self, source: &mut Source) -> Result<Value> {
-        // At depth limit, prefer leaf values to keep the structure bounded.
-        let leaf_only = self.depth >= self.config.max_depth;
-        let kinds: &[JsonType] = if leaf_only {
-            &[
-                JsonType::Null,
-                JsonType::Boolean,
-                JsonType::Number,
-                JsonType::String,
-            ]
+    fn string_key(&mut self) -> String {
+        let len = self.source.draw_len(self.config.max_string_len);
+        self.source.draw_ascii_string(len)
+    }
+
+    /// Generates a value of one of the given JSON types.
+    fn json_value(&mut self, union: &JsonUnionType) -> Value {
+        let types = union.types.iter().copied().collect::<Vec<_>>();
+        match *self.source.draw_from(&types) {
+            JsonType::String => samples::string(self.source).into(),
+            JsonType::Number => samples::number(self.source).into(),
+            JsonType::Boolean => samples::bool(self.source).into(),
+            JsonType::Null => Value::Null,
+            JsonType::Array => {
+                let len = self.source.draw_len(self.config.max_collection_len);
+                (0..len).map(|_| self.any_json_value()).collect()
+            }
+            JsonType::Object => {
+                let len = self.source.draw_len(self.config.max_collection_len);
+                let entries = (0..len)
+                    .map(|_| {
+                        let key = samples::string(self.source).to_owned();
+                        (key, self.any_json_value())
+                    })
+                    .collect();
+                Value::Object(entries)
+            }
+            JsonType::Any => self.any_json_value(),
+        }
+    }
+
+    /// Generates a value of any JSON type.
+    fn any_json_value(&mut self) -> Value {
+        const TYPES: [JsonType; 6] = [
+            JsonType::Null,
+            JsonType::Boolean,
+            JsonType::Number,
+            JsonType::String,
+            JsonType::Array,
+            JsonType::Object,
+        ];
+
+        let types = if self.is_at_limit() {
+            &TYPES[..4]
         } else {
-            &[
-                JsonType::Null,
-                JsonType::Boolean,
-                JsonType::Number,
-                JsonType::String,
-                JsonType::Array,
-                JsonType::Object,
-            ]
+            &TYPES
         };
-        let pick = kinds[source.draw_choice(kinds.len())];
-        let union = JsonUnionType {
-            types: std::iter::once(pick).collect(),
-        };
-        self.depth += 1;
-        let value = self.gen_from_union(&union, source);
-        self.depth -= 1;
-        value
+        let typ = *self.source.draw_from(types);
+        self.nested(|walker| walker.json_value(&JsonUnionType::single(typ)))
     }
 
-    fn gen_sequence(&mut self, instance: &ir::InstanceType, source: &mut Source) -> Result<Value> {
-        let element = &instance.subst[0];
-        let len = source.draw_len(self.config.max_collection_len);
-        let mut out = Vec::with_capacity(len);
-        self.depth += 1;
-        for _ in 0..len {
-            out.push(self.gen_value(element, source)?);
-        }
-        self.depth -= 1;
-        Ok(Value::Array(out))
-    }
-
-    fn gen_map(&mut self, instance: &ir::InstanceType, source: &mut Source) -> Result<Value> {
-        let value_type = &instance.subst[1];
-        let len = source.draw_len(self.config.max_collection_len);
-        let mut map = Map::new();
-        self.depth += 1;
-        for _ in 0..len {
-            let key_len = source.draw_len(self.config.max_string_len);
-            let key = source.draw_ascii_string(key_len);
-            map.insert(key, self.gen_value(value_type, source)?);
-        }
-        self.depth -= 1;
-        Ok(Value::Object(map))
-    }
-
-    fn gen_record(
+    /// Generates the fields of the record `def` with the type arguments `args`
+    /// and adds them to `out`.
+    fn fill_record(
         &mut self,
         def: &ir::Def,
         record: &ir::RecordTypeDef,
-        instance: &ir::InstanceType,
-        source: &mut Source,
-    ) -> Result<Value> {
+        args: &[ir::Type],
+        out: &mut Map<String, Value>,
+    ) -> Result<()> {
         let attrs = record_type_attrs(def)?;
-        let mut map = Map::new();
-        self.fill_record(&attrs, record, instance, source, &mut map)?;
-        Ok(Value::Object(map))
+        self.nested(|walker| {
+            for field in &record.fields {
+                let field_attrs = field_attrs(field)?;
+                let typ = field.typ.substitute(args);
+                if field_attrs.inline {
+                    walker.fill_inline(&typ, out)?;
+                    continue;
+                }
+                if field.is_optional
+                    && (walker.is_at_limit()
+                        || !walker.source.draw_bool()
+                        || !walker.has_values(&typ)?)
+                {
+                    continue;
+                }
+                let value = walker.value(&typ)?;
+                // Implementations treat `null` in place of an optional field as
+                // absent, so it would not survive a round trip.
+                if !(field.is_optional && value.is_null()) {
+                    out.insert(attrs.field_name(field, &field_attrs), value);
+                }
+            }
+            Ok(())
+        })
     }
 
-    fn fill_record(
-        &mut self,
-        attrs: &JsonRecordTypeAttrs,
-        record: &ir::RecordTypeDef,
-        instance: &ir::InstanceType,
-        source: &mut Source,
-        out: &mut Map<String, Value>,
-    ) -> Result<()> {
-        self.depth += 1;
-        for field in &record.fields {
-            let field_attrs = field_attrs(field)?;
-            let field_typ = self.ir.apply_subst(&field.typ, &instance.subst);
-            if field_attrs.inline {
-                // Inline fields merge the field's object contents into the parent.
-                // Only valid when the field is itself a record-shaped type.
-                self.inline_record_into(&field_typ, source, out)?;
-                continue;
-            }
-            if field.is_optional && !source.draw_bool() {
-                // Drop the field for this sample; matches the `Undefined` repr.
-                continue;
-            }
-            let name = attrs.field_name(field, &field_attrs);
-            let value = self.gen_value(&field_typ, source)?;
-            // For optional fields under the `Undefined` repr, an absent field
-            // is the canonical encoding of "no value". A `null` here would
-            // round-trip ambiguously (some targets drop it, others keep it),
-            // so skip insertion and treat null as "absent".
-            if field.is_optional && value.is_null() {
-                continue;
-            }
-            out.insert(name, value);
+    /// Generates the fields of a type that is part of the surrounding object.
+    fn fill_inline(&mut self, typ: &ir::Type, out: &mut Map<String, Value>) -> Result<()> {
+        if let Some(instance) = self.ir.wrapped_record(typ)
+            && let def = &self.ir[instance.def]
+            && let ir::DefKind::RecordType(record) = &def.kind
+        {
+            return self.fill_record(def, record, &instance.subst, out);
         }
-        self.depth -= 1;
-        Ok(())
+        Err(Box::new(Diagnostic::error(match self.ir.type_def(typ) {
+            Some(def) => format!("cannot inline non-record type `{}`", def.name.as_str()),
+            None => "cannot inline a type variable as a field".to_owned(),
+        })))
     }
 
-    fn inline_record_into(
-        &mut self,
-        typ: &ir::Type,
-        source: &mut Source,
-        out: &mut Map<String, Value>,
-    ) -> Result<()> {
-        let resolved = self.ir.resolve_aliases(typ);
-        let ir::TypeKind::Instance(instance) = &resolved.kind else {
-            return Err(Box::new(Diagnostic::error(
-                "cannot inline a type variable as a field",
-            )));
-        };
-        let def = &self.ir[instance.def];
-        match &def.kind {
-            ir::DefKind::RecordType(record) => {
-                let attrs = record_type_attrs(def)?;
-                self.fill_record(&attrs, record, instance, source, out)
-            }
-            ir::DefKind::WrapperType(wrapper) => {
-                let inner = self.ir.apply_subst(&wrapper.wrapped, &instance.subst);
-                self.inline_record_into(&inner, source, out)
-            }
-            _ => {
-                Err(Box::new(Diagnostic::error(format!(
-                    "cannot inline non-record type `{}`",
-                    def.name.as_str()
-                ))))
-            }
-        }
-    }
-
-    fn gen_variant(
+    /// Generates a value of the variant `def` with the type arguments `args`.
+    fn variant(
         &mut self,
         def: &ir::Def,
         variant: &ir::VariantTypeDef,
-        instance: &ir::InstanceType,
-        source: &mut Source,
+        args: &[ir::Type],
     ) -> Result<Value> {
-        if variant.variants.is_empty() {
-            return Err(Box::new(Diagnostic::error(format!(
-                "variant type `{}` has no cases",
-                def.name.as_str()
-            ))));
-        }
         let attrs = variant_type_attrs(def)?;
-        // At depth limit, prefer a unit case if any exists; otherwise fall through.
-        let pick = self.pick_variant_idx(variant, source)?;
-        let chosen = &variant.variants[pick];
-        let case_attrs = variant_attrs(chosen)?;
-        let case_name = attrs.variant_name(chosen, &case_attrs);
-        self.depth += 1;
-        let value =
-            self.encode_variant(&attrs, &case_attrs, &case_name, chosen, instance, source)?;
-        self.depth -= 1;
-        Ok(value)
+        let case = self.pick_case(variant, args)?;
+        let case_attrs = variant_attrs(case)?;
+        let name = attrs.variant_name(case, &case_attrs);
+        let payload = case.typ.as_ref().map(|typ| typ.substitute(args));
+        self.nested(|walker| {
+            match (attrs.tagged, payload) {
+                (_, Some(typ)) if case_attrs.fallback => walker.value(&typ),
+                (JsonTaggedAttr::Externally | JsonTaggedAttr::Implicitly, None) => {
+                    Ok(Value::String(name))
+                }
+                (JsonTaggedAttr::Externally, Some(typ)) => {
+                    let payload = walker.value(&typ)?;
+                    Ok(Value::Object(Map::from_iter([(name, payload)])))
+                }
+                (JsonTaggedAttr::Implicitly, Some(typ)) => walker.value(&typ),
+                (JsonTaggedAttr::Internally | JsonTaggedAttr::Adjacently, payload) => {
+                    let mut fields = Map::new();
+                    fields.insert(attrs.tag.clone(), Value::String(name));
+                    if let Some(typ) = payload {
+                        if attrs.is_payload_merged(walker.ir, &case_attrs, &typ) {
+                            walker.fill_inline(&typ, &mut fields)?;
+                        } else {
+                            let content = attrs.content_name(&case_attrs).to_owned();
+                            fields.insert(content, walker.value(&typ)?);
+                        }
+                    }
+                    Ok(Value::Object(fields))
+                }
+            }
+        })
     }
 
-    fn pick_variant_idx(&self, variant: &ir::VariantTypeDef, source: &mut Source) -> Result<usize> {
-        // Values of fallback cases may select other cases when read back, so
-        // only pick them if there is nothing else.
-        let mut candidates = Vec::new();
-        for (idx, case) in variant.variants.iter().enumerate() {
-            if !variant_attrs(case)?.fallback {
-                candidates.push(idx);
-            }
-        }
-        if candidates.is_empty() {
-            return Ok(0);
-        }
-        if self.depth >= self.config.max_depth {
-            // Find a unit case to terminate recursion if one exists.
-            if let Some(&idx) = candidates
-                .iter()
-                .find(|&&idx| variant.variants[idx].typ.is_none())
-            {
-                return Ok(idx);
-            }
-        }
-        Ok(candidates[source.draw_choice(candidates.len())])
-    }
-
-    fn encode_variant(
+    /// Picks a case of a variant with the type arguments `args`.
+    ///
+    /// Reading the value of a fallback case may yield another case, so the
+    /// generator only picks it if there are no other cases.
+    fn pick_case<'v>(
         &mut self,
-        attrs: &JsonVariantTypeAttrs,
-        case_attrs: &sidex_attrs_json::JsonVariantAttrs,
-        case_name: &str,
-        case: &ir::Variant,
-        instance: &ir::InstanceType,
-        source: &mut Source,
-    ) -> Result<Value> {
-        let payload_type = case
-            .typ
-            .as_ref()
-            .map(|t| self.ir.apply_subst(t, &instance.subst));
-        if case_attrs.fallback {
-            let typ = payload_type.expect("fallback cases have payloads");
-            return self.gen_value(&typ, source);
-        }
-        match attrs.tagged {
-            JsonTaggedAttr::Externally => {
-                match payload_type {
-                    None => Ok(Value::String(case_name.to_owned())),
-                    Some(typ) => {
-                        let inner = self.gen_value(&typ, source)?;
-                        let mut map = Map::new();
-                        map.insert(case_name.to_owned(), inner);
-                        Ok(Value::Object(map))
-                    }
+        variant: &'v ir::VariantTypeDef,
+        args: &[ir::Type],
+    ) -> Result<&'v ir::Variant> {
+        let mut cases = Vec::new();
+        let mut fallback = None;
+        for case in &variant.variants {
+            let height = match &case.typ {
+                Some(typ) => {
+                    self.heights
+                        .of(&typ.substitute(args))?
+                        .map(|height| height + 1)
                 }
-            }
-            JsonTaggedAttr::Adjacently => {
-                let mut map = Map::new();
-                map.insert(attrs.tag_field_name(), Value::String(case_name.to_owned()));
-                if let Some(typ) = payload_type {
-                    let content = self.gen_value(&typ, source)?;
-                    map.insert(attrs.content_field_name(case_attrs), content);
-                }
-                Ok(Value::Object(map))
-            }
-            JsonTaggedAttr::Internally => {
-                let mut map = Map::new();
-                map.insert(attrs.tag_field_name(), Value::String(case_name.to_owned()));
-                if let Some(typ) = payload_type {
-                    // A per-variant `#[json(content = "...")]` override pins
-                    // the encoding to adjacent (use the content field) even
-                    // when the payload is a record. Without that override, we
-                    // inline a record payload's fields next to the tag and
-                    // fall back to adjacent encoding for non-records. This
-                    // matches the codegen's behaviour in
-                    // `sidex-gen-rs/src/rstyir/serde/variant_type/ser.rs`.
-                    if case_attrs.content.is_none() && self.ir.record_type(&typ).is_some() {
-                        self.inline_record_into(&typ, source, &mut map)?;
-                    } else {
-                        let content = self.gen_value(&typ, source)?;
-                        map.insert(attrs.content_field_name(case_attrs), content);
-                    }
-                }
-                Ok(Value::Object(map))
-            }
-            JsonTaggedAttr::Implicitly => {
-                match payload_type {
-                    None => Ok(Value::String(case_name.to_owned())),
-                    Some(typ) => self.gen_value(&typ, source),
-                }
+                None => Some(0),
+            };
+            let Some(height) = height else {
+                continue;
+            };
+            if variant_attrs(case)?.fallback {
+                fallback = Some(case);
+            } else {
+                cases.push((height, case));
             }
         }
-    }
-}
-
-fn qualified_path(ir: &ir::Ir, instance: &ir::InstanceType) -> String {
-    let bundle = &ir[instance.def.bundle];
-    let schema = &ir[instance.def.schema];
-    let def = &ir[instance.def];
-    format!(
-        "::{}::{}::{}",
-        bundle.metadata.name,
-        schema.name,
-        def.name.as_str()
-    )
-}
-
-// --- Curated edge-case tables --------------------------------------------
-//
-// Each table is ordered so that smaller indices are "simpler" (and the
-// shrinker, when it lands, will pull toward index 0). The first entry is
-// always the canonical zero/empty value; extremes follow.
-
-const BOOL_TABLE: &[bool] = &[false, true];
-
-const I8_TABLE: &[i8] = &[0, 1, -1, i8::MAX, i8::MIN, i8::MAX - 1, i8::MIN + 1, 2];
-const I16_TABLE: &[i16] = &[
-    0,
-    1,
-    -1,
-    i16::MAX,
-    i16::MIN,
-    i16::MAX - 1,
-    i16::MIN + 1,
-    127,
-    -128,
-];
-const I32_TABLE: &[i32] = &[
-    0,
-    1,
-    -1,
-    i32::MAX,
-    i32::MIN,
-    i32::MAX - 1,
-    i32::MIN + 1,
-    65_535,
-    -65_536,
-];
-
-/// `i64` table — includes the JS safe-integer boundary (±2^53) so we exercise
-/// the precision cliff that motivates representing 64-bit integers as strings.
-const I64_TABLE: &[i64] = &[
-    0,
-    1,
-    -1,
-    i64::MAX,
-    i64::MIN,
-    i64::MAX - 1,
-    i64::MIN + 1,
-    1 << 53,
-    -(1 << 53),
-    (1 << 53) - 1,
-    (1 << 53) + 1,
-];
-
-const U8_TABLE: &[u8] = &[0, 1, u8::MAX, u8::MAX - 1, 2, 127, 128];
-const U16_TABLE: &[u16] = &[0, 1, u16::MAX, u16::MAX - 1, 255, 256];
-const U32_TABLE: &[u32] = &[0, 1, u32::MAX, u32::MAX - 1, u16::MAX as u32, 1 << 16];
-
-const U64_TABLE: &[u64] = &[
-    0,
-    1,
-    u64::MAX,
-    u64::MAX - 1,
-    1 << 53,
-    (1 << 53) - 1,
-    (1 << 53) + 1,
-    u32::MAX as u64,
-    (u32::MAX as u64) + 1,
-];
-
-/// `idx` values are JSON integers, so they stay in the JS-safe range.
-const IDX_TABLE: &[u64] = &[0, 1, (1 << 53) - 1, u32::MAX as u64, (u32::MAX as u64) + 1];
-
-const FLOAT_F64_FINITE_TABLE: &[f64] = &[
-    0.0,
-    1.0,
-    -1.0,
-    -0.0,
-    f64::MAX,
-    f64::MIN,
-    f64::MIN_POSITIVE,
-    f64::EPSILON,
-    2.0,
-    -2.0,
-    0.5,
-    -0.5,
-];
-
-/// Finite values exactly representable in `f32` (a strict subset of the values
-/// `f64` can exactly represent), so a value drawn here round-trips through both
-/// `f32` and `f64` fields without precision loss.
-const FLOAT_F32_FINITE_TABLE: &[f32] = &[
-    0.0,
-    1.0,
-    -1.0,
-    -0.0,
-    f32::MAX,
-    f32::MIN,
-    f32::MIN_POSITIVE,
-    f32::EPSILON,
-    2.0,
-    -2.0,
-    0.5,
-    -0.5,
-];
-
-/// Float values that aren't valid JSON numbers, represented as strings.
-const FLOAT_SPECIAL_TABLE: &[&str] = &["NaN", "+Infinity", "-Infinity"];
-
-/// Base64 representations of byte sequences.
-const BYTES_TABLE: &[&str] = &["", "AA==", "AQID", "/w==", "aGVsbG8="];
-
-const UUID_TABLE: &[&str] = &[
-    "00000000-0000-0000-0000-000000000000",
-    "67e55044-10b1-426f-9247-bb680e5fe0c8",
-    "ffffffff-ffff-ffff-ffff-ffffffffffff",
-];
-
-const TIMESTAMP_TABLE: &[&str] = &[
-    "1970-01-01T00:00:00Z",
-    "2024-02-29T12:34:56.789Z",
-    "9999-12-30T22:00:00.999999999Z",
-];
-
-const DATE_TABLE: &[&str] = &["1970-01-01", "2024-02-29", "9999-12-31"];
-
-const STRING_TABLE: &[&str] = &[
-    "",
-    "a",
-    "ASCII text",
-    "héllo",
-    "\"\\\n\t",
-    "\u{0}embedded",
-    "🦀",
-    "  leading and trailing  ",
-];
-
-fn pick_bool(source: &mut Source) -> Value {
-    Value::Bool(BOOL_TABLE[source.draw_choice(BOOL_TABLE.len())])
-}
-
-fn pick_string(source: &mut Source) -> Value {
-    Value::String(pick_string_raw(source).to_owned())
-}
-
-fn pick_string_raw<'a>(source: &mut Source) -> &'a str {
-    STRING_TABLE[source.draw_choice(STRING_TABLE.len())]
-}
-
-fn pick_raw<T: Copy>(source: &mut Source, table: &[T]) -> T {
-    table[source.draw_choice(table.len())]
-}
-
-fn pick_from(source: &mut Source, table: &[&str]) -> Value {
-    Value::String(pick_raw(source, table).to_owned())
-}
-
-/// Picks a 64-bit integer, represented as a number or, beyond 2^53 - 1, as a
-/// decimal string.
-fn pick_int64<T: Copy + Into<i128>>(source: &mut Source, table: &[T]) -> Value {
-    const MAX_SAFE: u128 = (1 << 53) - 1;
-    let value: i128 = pick_raw(source, table).into();
-    if value.unsigned_abs() <= MAX_SAFE {
-        Value::Number(i64::try_from(value).expect("safe integers fit").into())
-    } else {
-        Value::String(value.to_string())
-    }
-}
-
-/// Picks a float from the table or a non-finite float.
-fn draw_float(source: &mut Source, table: &[f64]) -> Value {
-    let idx = source.draw_choice(table.len() + FLOAT_SPECIAL_TABLE.len());
-    match table.get(idx) {
-        Some(value) => json_f64(*value),
-        None => Value::String(FLOAT_SPECIAL_TABLE[idx - table.len()].to_owned()),
-    }
-}
-
-/// Picks an `f32` from [`FLOAT_F32_FINITE_TABLE`] or a non-finite float.
-///
-/// The wire form must be the *f32-shortest* decimal so that a roundtrip
-/// through Rust (which decodes to `f32` and encodes the shortest decimal)
-/// produces the same string the dynamic targets see. Emitting the
-/// f64-shortest of `f32::MIN as f64` (`-3.4028234663852886e+38`) would
-/// round-trip differently than the f32-shortest (`-3.4028235e+38`), so we
-/// route through `f32::to_string` then re-parse to `f64`.
-fn draw_float_f32(source: &mut Source) -> Value {
-    let table = FLOAT_F32_FINITE_TABLE;
-    let idx = source.draw_choice(table.len() + FLOAT_SPECIAL_TABLE.len());
-    match table.get(idx) {
-        Some(value) => {
-            let shortest = value.to_string();
-            json_f64(
-                shortest
-                    .parse()
-                    .expect("f32 Display always round-trips as f64"),
-            )
+        if cases.is_empty() {
+            return Ok(fallback.expect("the variant should have values"));
         }
-        None => Value::String(FLOAT_SPECIAL_TABLE[idx - table.len()].to_owned()),
-    }
-}
-
-fn pick_signed<T: Copy + Into<i64>>(source: &mut Source, table: &[T]) -> Value {
-    let value: i64 = table[source.draw_choice(table.len())].into();
-    Value::Number(value.into())
-}
-
-fn pick_unsigned<T: Copy + Into<u64>>(source: &mut Source, table: &[T]) -> Value {
-    let value: u64 = table[source.draw_choice(table.len())].into();
-    Value::Number(value.into())
-}
-
-fn json_f64(value: f64) -> Value {
-    serde_json::Number::from_f64(value)
-        .map(Value::Number)
-        .unwrap_or(Value::Null)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::TIMESTAMP_TABLE;
-
-    /// Timestamp samples fit the runtime's range and use its canonical spelling.
-    #[test]
-    fn timestamp_samples_roundtrip() {
-        for sample in TIMESTAMP_TABLE {
-            let timestamp: sidex::types::Timestamp = sample.parse().unwrap();
-            assert_eq!(timestamp.to_string(), *sample);
+        if self.is_at_limit() {
+            let least = cases.iter().map(|(height, _)| *height).min();
+            cases.retain(|(height, _)| Some(*height) == least);
         }
+        let (_, case) = cases[self.source.draw_index(cases.len())];
+        Ok(case)
+    }
+
+    /// Draws the number of elements of a sequence or map, whose elements consist
+    /// of values of the given types.
+    fn collection_len(&mut self, types: &[&ir::Type]) -> Result<usize> {
+        for typ in types {
+            if self.is_at_limit() || !self.has_values(typ)? {
+                return Ok(0);
+            }
+        }
+        Ok(self.source.draw_len(self.config.max_collection_len))
+    }
+
+    fn has_values(&mut self, typ: &ir::Type) -> Result<bool> {
+        Ok(self.heights.of(typ)?.is_some())
+    }
+
+    fn is_at_limit(&self) -> bool {
+        self.depth >= self.config.max_depth
+    }
+
+    /// Runs `generate` for the contents of the current value.
+    fn nested<T>(&mut self, generate: impl FnOnce(&mut Self) -> T) -> T {
+        self.depth += 1;
+        let result = generate(self);
+        self.depth -= 1;
+        result
     }
 }

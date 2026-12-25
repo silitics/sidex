@@ -1,8 +1,7 @@
-//! Generate, type-check, and execute structural checks against Rust JSON readers.
+//! Tests for the generated checks, which decide whether a value has a type.
 
+use std::fs;
 use std::path::Path;
-use std::path::PathBuf;
-use std::process::Command;
 
 use serde::Serialize;
 use sidex::Decode;
@@ -13,14 +12,15 @@ use sidex::types::Map;
 use sidex::types::Str;
 use sidex::types::Timestamp;
 use sidex::types::Uuid;
-use sidex_core::ir;
-use sidex_core::transformer::Transformer;
-use sidex_gen::Generator;
-use sidex_gen::Job;
 use sidex_gen_ts::TsGenerator;
 use sidex_gen_ts::config::Config;
 use sidex_serde_tests::generated::data::*;
+use sidex_testing::CompiledBundle;
+use sidex_testing::ir;
 
+mod node;
+
+/// JSON document and whether the check for the type `typ` accepts it.
 #[derive(Serialize)]
 struct Document {
     typ: String,
@@ -28,173 +28,85 @@ struct Document {
     accepted: bool,
 }
 
-fn load(path: &Path) -> (ir::Ir, ir::BundleIdx) {
-    let diagnostics = sidex_diagnostics::DiagnosticCtx::new();
-    let result = diagnostics.exec(|| {
-        let mut transformer = Transformer::new();
-        let bundle = transformer
-            .load_bundle_recursive(path)
-            .expect("fixture loads");
-        let unit = transformer.transform(bundle);
-        (unit, bundle, transformer)
-    });
-    let report = diagnostics.report();
-    report.eprint(&result.2.sources);
-    assert!(!report.has_error(), "fixture has no diagnostics");
-    (result.0, result.1)
-}
-
-fn generate(unit: &ir::Ir, bundle: ir::BundleIdx, out: &Path, config: &Config) {
-    std::fs::create_dir_all(out).unwrap();
-    let config = serde_json::to_value(config).unwrap();
-    TsGenerator::new()
-        .generate(Job {
-            unit,
-            bundle,
-            output: out,
-            config: &config,
-        })
-        .unwrap();
-    for entry in std::fs::read_dir(out).unwrap() {
-        let path = entry.unwrap().path();
-        let source = std::fs::read_to_string(&path)
-            .unwrap()
-            .replace("@sidex/types", "../runtime/index")
-            .replace("@sidex/validate", "../validate");
-        std::fs::write(path, source).unwrap();
-    }
-}
-
-fn tool(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
-}
-
-/// Default checks cover every definition and retain wire checks with custom mappings.
+/// Every definition has a check without any plugins. Types with a custom TypeScript type
+/// are still checked against their JSON representation.
 #[test]
-fn generated_checks_are_always_present() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/check_fixture");
-    let (unit, bundle) = load(&path);
-    let out = tempfile::tempdir().unwrap();
-    let mut config = Config::default();
-    config
-        .types
-        .table
-        .insert("::core::builtins::timestamp".into(), "string".into());
-    config
-        .external
-        .insert("identity".into(), "../identity".into());
-    generate(&unit, bundle, out.path(), &config);
-    let source = std::fs::read_to_string(out.path().join("data.ts")).unwrap();
-    assert!(source.contains("checker<Task>"));
-    assert!(source.contains("value is Page<T>"));
-    assert!(source.contains("builtin(\"timestamp\")"));
-    assert!(source.contains("__bundle_identity.users.User.checker"));
-    assert!(source.contains("[\"display.label\""));
-    assert!(!source.contains("@sidex/validate"));
-}
-
-/// Emits declarations in composite mode and runs structural cases against Rust readers.
-#[test]
-fn generated_checks_run_under_node() {
-    if std::env::var_os("SIDEX_SKIP_NODE_TESTS").is_some() {
-        return;
-    }
-    let (Some(node), Some(tsc)) = (tool("node"), tool("tsc")) else {
-        eprintln!("Skipped: node/tsc unavailable");
-        return;
-    };
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let work = tempfile::tempdir().unwrap();
-    let (unit, bundle) = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/check_fixture"));
-    let mut config = Config::default();
-    config.plugins.push("validate".into());
-    config
-        .external
-        .insert("identity".into(), "../identity".into());
-    generate(&unit, bundle, &work.path().join("defaults"), &config);
-    config
-        .types
-        .table
-        .insert("::core::builtins::timestamp".into(), "string".into());
-    generate(&unit, bundle, &work.path().join("gen"), &config);
-    let identity = unit
-        .bundles
-        .iter()
-        .enumerate()
-        .find(|(_, bundle)| bundle.metadata.name == "identity")
-        .unwrap()
-        .0;
-    generate(
-        &unit,
-        ir::BundleIdx::from(identity),
-        &work.path().join("identity"),
-        &Config::default(),
-    );
-    let (json_unit, json_bundle) = load(&root.join("tests/json"));
-    generate(
-        &json_unit,
-        json_bundle,
-        &work.path().join("json"),
-        &Config::default(),
-    );
-
-    std::fs::create_dir(work.path().join("runtime")).unwrap();
-    for file in [
-        "index.ts",
-        "builtins.ts",
-        "nominal.ts",
-        "check.ts",
-        "temporal.ts",
-    ] {
-        std::fs::copy(
-            root.join("languages/typescript/packages/types/src")
-                .join(file),
-            work.path().join("runtime").join(file),
+fn checks_do_not_require_plugins() {
+    let files = sidex_testing::compile_dir("tests/check_fixture")
+        .generate(
+            &TsGenerator::new(),
+            &custom_timestamps(&external_identity()),
         )
         .unwrap();
-    }
-    std::fs::copy(
-        root.join("languages/typescript/packages/validate/src/index.ts"),
-        work.path().join("validate.ts"),
-    )
-    .unwrap();
-    let docs = documents(&root);
-    let driver = include_str!("check_driver.ts")
-        .replace("DOCUMENTS", &serde_json::to_string(&docs).unwrap());
-    std::fs::write(work.path().join("driver.ts"), driver).unwrap();
-    std::fs::write(
-        work.path().join("tsconfig.json"),
-        r#"{
-        "compilerOptions": { "target": "es2020", "module": "commonjs", "strict": true,
-          "noUncheckedIndexedAccess": true, "declaration": true, "composite": true,
-          "rootDir": ".", "outDir": "./out", "lib": ["es2020", "dom"] },
-        "include": ["**/*.ts"]
-    }"#,
-    )
-    .unwrap();
-    let compiled = Command::new(tsc).current_dir(work.path()).output().unwrap();
-    assert!(
-        compiled.status.success(),
-        "tsc: {}",
-        String::from_utf8_lossy(&compiled.stdout)
-    );
-    let executed = Command::new(node)
-        .arg(work.path().join("out/driver.js"))
-        .output()
-        .unwrap();
-    assert!(
-        executed.status.success(),
-        "node: {}\n{}",
-        String::from_utf8_lossy(&executed.stdout),
-        String::from_utf8_lossy(&executed.stderr)
-    );
-    println!("{}", String::from_utf8_lossy(&executed.stdout));
+    let code = &files["data.ts"];
+    assert!(code.contains("checker<Task>"));
+    assert!(code.contains("value is Page<T>"));
+    assert!(code.contains("builtin(\"timestamp\")"));
+    assert!(code.contains("__bundle_identity.users.User.checker"));
+    assert!(code.contains("[\"display.label\""));
+    assert!(!code.contains("@sidex/validate"));
 }
 
-/// Cases for new wire features, plus fixtures accepted by the generated Rust types.
-fn documents(root: &Path) -> Vec<Document> {
+/// The checks accept the same documents as the generated Rust types.
+#[test]
+fn checks_agree_with_rust() {
+    let Some(project) = node::Project::new() else {
+        return;
+    };
+    let compiled = sidex_testing::compile_dir("tests/check_fixture");
+    let add = |name, compiled: &CompiledBundle, config: &Config| {
+        let files = compiled.generate(&TsGenerator::new(), config).unwrap();
+        project.add(name, &files);
+    };
+    let config = Config {
+        plugins: vec!["validate".to_owned()],
+        ..external_identity()
+    };
+    add("defaults", &compiled, &config);
+    add("generated", &compiled, &custom_timestamps(&config));
+    let mut bundles = compiled.ir.bundles.iter();
+    let identity = bundles.position(|bundle| bundle.metadata.name == "identity");
+    let identity = CompiledBundle {
+        bundle: ir::BundleIdx::from(identity.unwrap()),
+        ..compiled
+    };
+    add("identity", &identity, &Config::default());
+    let json = sidex_testing::compile_dir("../../tests/json");
+    add("json", &json, &Config::default());
+    let mut documents = documents();
+    documents.extend(
+        sidex_testing::conformance_documents()
+            .into_iter()
+            .map(|document| {
+                Document {
+                    typ: format!("conformance::{}", document.typ),
+                    text: document.text,
+                    accepted: document.canonical.is_some(),
+                }
+            }),
+    );
+    let documents = serde_json::to_string(&documents).unwrap();
+    project.run(&include_str!("check_driver.ts").replace("DOCUMENTS", &documents));
+}
+
+/// Configuration with the location of the code for the dependency `identity`.
+fn external_identity() -> Config {
+    Config {
+        external: [("identity".to_owned(), "../identity".to_owned())].into(),
+        ..Config::default()
+    }
+}
+
+/// Changes the TypeScript type of timestamps.
+fn custom_timestamps(config: &Config) -> Config {
+    let mut config = config.clone();
+    let path = "::core::builtins::timestamp".to_owned();
+    config.types.table.insert(path, "string".to_owned());
+    config
+}
+
+/// Documents with a known outcome, and documents whose outcome is that of the Rust types.
+fn documents() -> Vec<Document> {
     let mut docs = Vec::new();
     for (typ, accepted, texts) in [
         (
@@ -258,7 +170,7 @@ fn documents(root: &Path) -> Vec<Document> {
             true,
             vec![
                 r#"{"kind":"no_value","extra":1}"#,
-                r#"{"kind":"record","x":1,"y":2}"#,
+                r#"{"kind":"record","value":{"x":1,"y":2}}"#,
                 r#"{"kind":"parameter","title":"a","done":false}"#,
                 r#"{"kind":"renamed","payload":{"x":1,"y":2}}"#,
             ],
@@ -268,7 +180,8 @@ fn documents(root: &Path) -> Vec<Document> {
             false,
             vec![
                 r#"{"kind":"Record","x":1,"y":2}"#,
-                r#"{"kind":"record","x":true}"#,
+                r#"{"kind":"record","x":1,"y":2}"#,
+                r#"{"kind":"record","value":{"x":true}}"#,
                 r#"{"kind":"parameter"}"#,
                 r#"{"kind":1}"#,
             ],
@@ -377,8 +290,8 @@ fn documents(root: &Path) -> Vec<Document> {
             accepted,
         });
     }
-    scalar_documents(&mut docs);
-    scalar_cases::<VariantInternallyTagged<Point>>(
+    builtin_documents(&mut docs);
+    rust_cases::<VariantInternallyTagged<Point>>(
         &mut docs,
         "VariantInternallyTaggedPoint",
         &[
@@ -434,36 +347,32 @@ fn documents(root: &Path) -> Vec<Document> {
             text,
         });
     }
-    rust_fixtures::<VariantInternallyTagged<i32>>(&mut docs, root, "VariantInternallyTagged");
-    rust_fixtures::<VariantExternallyTagged<i32>>(&mut docs, root, "VariantExternallyTagged");
-    rust_fixtures::<VariantAdjacentlyTagged<i32>>(&mut docs, root, "VariantAdjacentlyTagged");
-    rust_fixtures::<VariantImplicitlyTagged<bool>>(&mut docs, root, "VariantImplicitlyTagged");
-    rust_fixtures::<MaybeRef<u64>>(&mut docs, root, "MaybeRefInteger");
-    rust_fixtures::<MaybeRef<Point>>(&mut docs, root, "MaybeRefPoint");
-    rust_fixtures::<Any>(&mut docs, root, "Any");
-    rust_fixtures::<JsRoundtrip>(&mut docs, root, "JsRoundtrip");
-    rust_fixtures::<RecordFieldNamesDefault>(&mut docs, root, "RecordFieldNamesDefault");
-    rust_fixtures::<RecordFieldNamesScreamingSnake>(
-        &mut docs,
-        root,
-        "RecordFieldNamesScreamingSnake",
-    );
-    rust_fixtures::<FallbackInternallyTagged>(&mut docs, root, "FallbackInternallyTagged");
-    rust_fixtures::<FallbackExternallyTagged>(&mut docs, root, "FallbackExternallyTagged");
-    rust_fixtures::<FallbackAdjacentlyTagged>(&mut docs, root, "FallbackAdjacentlyTagged");
-    rust_fixtures::<FallbackImplicitlyTagged>(&mut docs, root, "FallbackImplicitlyTagged");
+    rust_fixtures::<VariantInternallyTagged<i32>>(&mut docs, "VariantInternallyTagged");
+    rust_fixtures::<VariantExternallyTagged<i32>>(&mut docs, "VariantExternallyTagged");
+    rust_fixtures::<VariantAdjacentlyTagged<i32>>(&mut docs, "VariantAdjacentlyTagged");
+    rust_fixtures::<VariantImplicitlyTagged<bool>>(&mut docs, "VariantImplicitlyTagged");
+    rust_fixtures::<MaybeRef<u64>>(&mut docs, "MaybeRefInteger");
+    rust_fixtures::<MaybeRef<Point>>(&mut docs, "MaybeRefPoint");
+    rust_fixtures::<Any>(&mut docs, "Any");
+    rust_fixtures::<JsRoundtrip>(&mut docs, "JsRoundtrip");
+    rust_fixtures::<RecordFieldNamesDefault>(&mut docs, "RecordFieldNamesDefault");
+    rust_fixtures::<RecordFieldNamesScreamingSnake>(&mut docs, "RecordFieldNamesScreamingSnake");
+    rust_fixtures::<FallbackInternallyTagged>(&mut docs, "FallbackInternallyTagged");
+    rust_fixtures::<FallbackExternallyTagged>(&mut docs, "FallbackExternallyTagged");
+    rust_fixtures::<FallbackAdjacentlyTagged>(&mut docs, "FallbackAdjacentlyTagged");
+    rust_fixtures::<FallbackImplicitlyTagged>(&mut docs, "FallbackImplicitlyTagged");
     // Known cases with invalid payloads and values the payload rejects fail.
-    scalar_cases::<FallbackInternallyTagged>(
+    rust_cases::<FallbackInternallyTagged>(
         &mut docs,
         "FallbackInternallyTagged",
         &[r#"{"kind":"B","content":"x"}"#, r#"{"kind":"C","a":true}"#],
     );
-    scalar_cases::<FallbackExternallyTagged>(
+    rust_cases::<FallbackExternallyTagged>(
         &mut docs,
         "FallbackExternallyTagged",
         &[r#"{"B":"x"}"#, r#""B""#, r#"{"A":1}"#, r#"{"C":1}"#, "1"],
     );
-    scalar_cases::<FallbackAdjacentlyTagged>(
+    rust_cases::<FallbackAdjacentlyTagged>(
         &mut docs,
         "FallbackAdjacentlyTagged",
         &[r#"{"tag":"B"}"#, r#"{"tag":1}"#, r#"{"value":1}"#],
@@ -471,20 +380,21 @@ fn documents(root: &Path) -> Vec<Document> {
     docs
 }
 
-fn rust_fixtures<T: Decode>(docs: &mut Vec<Document>, root: &Path, typ: &str) {
-    for entry in std::fs::read_dir(root.join("tests/json/expected").join(typ)).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        let accepted = json::from_str::<T>(&text).is_ok();
-        assert!(accepted, "Rust fixture {typ}: {text}");
+/// Adds the documents for the type `typ` that all languages are tested with.
+fn rust_fixtures<T: Decode>(docs: &mut Vec<Document>, typ: &str) {
+    for entry in fs::read_dir(Path::new("../../tests/json/expected").join(typ)).unwrap() {
+        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(json::from_str::<T>(&text).is_ok(), "{typ}: {text}");
         docs.push(Document {
             typ: typ.into(),
             text,
-            accepted,
+            accepted: true,
         });
     }
 }
 
-fn scalar_cases<T: Decode>(docs: &mut Vec<Document>, typ: &str, cases: &[&str]) {
+/// Adds documents that are accepted if Rust can decode them as `T`.
+fn rust_cases<T: Decode>(docs: &mut Vec<Document>, typ: &str, cases: &[&str]) {
     for text in cases {
         docs.push(Document {
             typ: typ.into(),
@@ -494,14 +404,15 @@ fn scalar_cases<T: Decode>(docs: &mut Vec<Document>, typ: &str, cases: &[&str]) 
     }
 }
 
-fn scalar_documents(docs: &mut Vec<Document>) {
-    scalar_cases::<i8>(docs, "i8", &["-128", "127", "-129", "128", "\"1\"", "true"]);
-    scalar_cases::<i16>(docs, "i16", &["-32768", "32767", "32768"]);
-    scalar_cases::<i32>(docs, "i32", &["-2147483648", "2147483647", "2147483648"]);
-    scalar_cases::<u8>(docs, "u8", &["0", "255", "-1", "256"]);
-    scalar_cases::<u16>(docs, "u16", &["65535", "65536"]);
-    scalar_cases::<u32>(docs, "u32", &["4294967295", "4294967296"]);
-    scalar_cases::<i64>(
+/// Adds documents for the built-in types.
+fn builtin_documents(docs: &mut Vec<Document>) {
+    rust_cases::<i8>(docs, "i8", &["-128", "127", "-129", "128", "\"1\"", "true"]);
+    rust_cases::<i16>(docs, "i16", &["-32768", "32767", "32768"]);
+    rust_cases::<i32>(docs, "i32", &["-2147483648", "2147483647", "2147483648"]);
+    rust_cases::<u8>(docs, "u8", &["0", "255", "-1", "256"]);
+    rust_cases::<u16>(docs, "u16", &["65535", "65536"]);
+    rust_cases::<u32>(docs, "u32", &["4294967295", "4294967296"]);
+    rust_cases::<i64>(
         docs,
         "i64",
         &[
@@ -514,7 +425,7 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\"1\\n\"",
         ],
     );
-    scalar_cases::<u64>(
+    rust_cases::<u64>(
         docs,
         "u64",
         &[
@@ -526,11 +437,13 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\" 1\"",
         ],
     );
-    scalar_cases::<usize>(docs, "idx", &["0", "-1", "9007199254740992"]);
-    scalar_cases::<f32>(
+    rust_cases::<usize>(docs, "idx", &["0", "-1", "9007199254740992"]);
+    rust_cases::<f32>(
         docs,
         "f32",
         &[
+            "3.4028235e38",
+            "3.5e38",
             "1e100",
             "\"NaN\"",
             "\"Infinity\"",
@@ -539,8 +452,8 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\"1\"",
         ],
     );
-    scalar_cases::<f64>(docs, "f64", &["1", "\"NaN\"", "\"infinity\"", "null"]);
-    scalar_cases::<Bytes>(
+    rust_cases::<f64>(docs, "f64", &["1", "\"NaN\"", "\"infinity\"", "null"]);
+    rust_cases::<Bytes>(
         docs,
         "bytes",
         &[
@@ -555,7 +468,7 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\"AA==\\n\"",
         ],
     );
-    scalar_cases::<Uuid>(
+    rust_cases::<Uuid>(
         docs,
         "uuid",
         &[
@@ -564,7 +477,7 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\"67e55044-10b1-426f-9247-bb680e5fe0c8\\n\"",
         ],
     );
-    scalar_cases::<Date>(
+    rust_cases::<Date>(
         docs,
         "date",
         &[
@@ -579,7 +492,7 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\"2026-10-12T00:00Z\"",
         ],
     );
-    scalar_cases::<Timestamp>(
+    rust_cases::<Timestamp>(
         docs,
         "timestamp",
         &[
@@ -594,7 +507,7 @@ fn scalar_documents(docs: &mut Vec<Document>) {
             "\"2026-10-12T10:30Z\\n\"",
         ],
     );
-    scalar_cases::<Map<i8, Str>>(
+    rust_cases::<Map<i8, Str>>(
         docs,
         "i8map",
         &[

@@ -146,7 +146,7 @@ variant Position {
 }
 ```
 
-Internal tagging is the default, using `tag` as the tag key. Case names retain their spelling.
+Internal tagging is the default, using `tag` as the tag key. Case names are converted to `PascalCase`, so `api_key` becomes `ApiKey` and `WA` becomes `Wa`. Set `rename_all = "none"` to keep their spelling.
 
 | Case            | Default JSON                        |
 | --------------- | ----------------------------------- |
@@ -154,7 +154,7 @@ Internal tagging is the default, using `tag` as the tag key. Case names retain t
 | `Named: "home"` | `{"tag":"Named","content":"home"}`  |
 | `Coordinates`   | `{"tag":"Coordinates","x":1,"y":2}` |
 
-Internal tagging merges a record payload's fields into the outer object. Nonrecord payloads use a content field.
+Internal tagging merges a record payload's fields into the outer object. Nonrecord payloads use a content field. A wrapper is not a record, even if it wraps one, but an alias of a record is.
 
 For a consistent payload field, choose adjacent tagging:
 
@@ -216,7 +216,7 @@ Rust represents the fallback case as an enum case. Python generates a root model
 if (Event.isKnown(event)) {
   switch (event.type) {
     case "Created":
-      // ...
+    // ...
   }
 }
 ```

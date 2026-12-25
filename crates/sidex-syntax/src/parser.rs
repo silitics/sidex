@@ -1,947 +1,550 @@
-//! Hand-written recursive-descent parser for Sidex schemas.
+//! Recursive descent parser for Sidex schemas.
 //!
-//! The parser drives the [`crate::cst::Builder`] to produce a lossless CST
-//! and, in the same pass, builds the typed [`crate::ast`] tree consumed by
-//! semantic passes. Both trees are returned together by [`parse`].
-
-use std::sync::Arc;
+//! [`parse`] turns tokens into a syntax tree. Methods of [`Parser`] that return an
+//! `Option` return `None` after they reported an error. The parser then continues with
+//! the next element of the surrounding list, or else with the next item.
 
 use sidex_diagnostics::Diagnostic;
-use sidex_diagnostics::Label;
 use sidex_ir as ir;
 
 use crate::ast;
-use crate::cst::Builder;
-use crate::cst::SyntaxKind;
-use crate::cst::SyntaxNode;
-use crate::lexer;
+use crate::tokens::Delimiter;
 use crate::tokens::DocKind;
-use crate::tokens::PunctuationKind;
+use crate::tokens::Punctuation;
 use crate::tokens::Token;
 use crate::tokens::TokenKind;
-use crate::tokens::{self};
 
-/// A parsed source: the lossless concrete syntax tree and the lowered AST.
-#[derive(Clone)]
-pub struct Parsed {
-    /// The CST root, retaining whitespace, comments, and any error tokens.
-    pub cst: Arc<SyntaxNode>,
-    /// The lowered AST consumed by the IR transformer.
-    pub schema: ast::Schema,
-}
+/// The maximal depth of nested types, attributes, and imports.
+///
+/// The limit protects the parser and everything that walks over syntax trees from
+/// overflowing the stack.
+const MAX_DEPTH: usize = 128;
 
-/// Parse a source into a CST and an AST.
-pub fn parse_full(idx: ir::SourceIdx, source: &ir::Source) -> Option<Parsed> {
-    let text = source.text.as_ref()?;
-    let mut tokens = lexer::lex(idx, text);
-    // Filter error tokens out for the parser's grammar layer — they remain
-    // surfaced through the diagnostics emitted during lexing.
-    tokens.retain(|t| !matches!(t.kind, TokenKind::Error));
-    let parser = Parser::new(idx, tokens);
-    Some(parser.run())
-}
-
-/// Backwards-compatible entry point: returns just the AST.
-pub fn parse(idx: ir::SourceIdx, source: &ir::Source) -> Option<ast::Schema> {
-    parse_full(idx, source).map(|p| p.schema)
+/// Parses the tokens of the source `src`, which ends at position `end`.
+pub(crate) fn parse(src: ir::SourceIdx, tokens: Vec<Token>, end: usize) -> ast::Schema {
+    let mut parser = Parser {
+        src,
+        group_ends: group_ends(&tokens),
+        tokens,
+        end,
+        pos: 0,
+        depth: 0,
+        last_error: None,
+        is_recovering: false,
+    };
+    parser.schema()
 }
 
 struct Parser {
     src: ir::SourceIdx,
     tokens: Vec<Token>,
-    /// Cursor into `tokens`. Always points at the next *unconsumed* token,
-    /// which may be trivia.
-    cursor: usize,
-    builder: Builder,
+    /// For each token that opens a group with balanced delimiters, the index after it.
+    group_ends: Vec<Option<usize>>,
+    /// The position of the end of the source.
+    end: usize,
+    /// The index of the next token.
+    pos: usize,
+    /// The number of [nested](Self::nested) constructs around the next token.
+    depth: usize,
+    /// The index of the token of the last error.
+    ///
+    /// Further errors at the same token are consequences of the first one.
+    last_error: Option<usize>,
+    /// Whether an error occurred since the last item keyword.
+    ///
+    /// Tokens before the next item are then likely remains of the invalid item.
+    is_recovering: bool,
 }
 
+/// The keyword of an item.
+#[derive(Clone, Copy)]
+enum ItemKeyword {
+    Import,
+    Def(DefKeyword),
+}
+
+/// The keyword of a definition.
+#[derive(Clone, Copy)]
+enum DefKeyword {
+    Alias,
+    Opaque,
+    Record,
+    Variant,
+    Wrapper,
+}
+
+impl ItemKeyword {
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "import" => Self::Import,
+            "alias" => Self::Def(DefKeyword::Alias),
+            "opaque" => Self::Def(DefKeyword::Opaque),
+            "record" => Self::Def(DefKeyword::Record),
+            "variant" => Self::Def(DefKeyword::Variant),
+            "wrapper" => Self::Def(DefKeyword::Wrapper),
+            _ => return None,
+        })
+    }
+}
+
+/// Items and their members.
 impl Parser {
-    fn new(src: ir::SourceIdx, tokens: Vec<Token>) -> Self {
-        Self {
-            src,
-            tokens,
-            cursor: 0,
-            builder: Builder::new(src),
+    fn schema(&mut self) -> ast::Schema {
+        let docs = self.docs(DocKind::Inner);
+        let attrs = self.schema_attrs();
+        let mut items = Vec::new();
+        while self.peek().is_some() {
+            let start = self.pos;
+            items.extend(self.item());
+            if self.pos == start {
+                self.pos += 1;
+            }
+        }
+        ast::Schema { docs, attrs, items }
+    }
+
+    fn item(&mut self) -> Option<ast::Item> {
+        let start = self.pos;
+        let docs = self.docs(DocKind::Outer);
+        let attrs = self.attrs();
+        let keyword = match self.peek() {
+            Some(TokenKind::Identifier(name)) => ItemKeyword::from_name(name),
+            _ => None,
+        };
+        let Some(keyword) = keyword else {
+            if !self.is_recovering {
+                self.error(if self.pos == start {
+                    "Expected a definition or an import."
+                } else {
+                    "Expected a definition."
+                });
+            }
+            return None;
+        };
+        self.is_recovering = false;
+        match keyword {
+            ItemKeyword::Import => {
+                if self.pos != start {
+                    self.error("Imports cannot have documentation or attributes.");
+                }
+                let start = self.pos;
+                self.pos += 1;
+                let tree = self.import_tree()?;
+                let span = self.span_since(start);
+                Some(ast::Item::Import(ast::Import { tree, span }))
+            }
+            ItemKeyword::Def(keyword) => {
+                self.pos += 1;
+                let name = self.identifier()?;
+                let vars = self.angle_list(Self::identifier);
+                let kind = self.def_kind(keyword);
+                Some(ast::Item::Def(ast::Def {
+                    docs,
+                    attrs,
+                    name,
+                    vars,
+                    kind,
+                    span: self.span_since(start),
+                }))
+            }
         }
     }
 
-    fn run(mut self) -> Parsed {
-        self.builder.start_node(SyntaxKind::Schema);
-        let docs = self.parse_docs(DocKind::Inline);
-        let mut items = Vec::new();
-        loop {
-            self.skip_trivia();
-            if self.is_at_end() {
-                break;
+    /// Parses what follows the name and the type variables of a definition.
+    fn def_kind(&mut self, keyword: DefKeyword) -> ast::DefKind {
+        match keyword {
+            DefKeyword::Alias => {
+                self.expect(&TokenKind::Punctuation(Punctuation::Colon));
+                ast::DefKind::Alias(self.type_expr())
             }
-            if let Some(item) = self.parse_item() {
-                items.push(item);
-            } else {
-                // Couldn't make progress — recover by bumping a single token.
-                self.bump_any();
+            DefKeyword::Opaque => ast::DefKind::Opaque,
+            DefKeyword::Record => ast::DefKind::Record(self.list(Delimiter::Brace, Self::field)),
+            DefKeyword::Variant => ast::DefKind::Variant(self.list(Delimiter::Brace, Self::case)),
+            DefKeyword::Wrapper => {
+                self.expect(&TokenKind::Punctuation(Punctuation::Colon));
+                ast::DefKind::Wrapper(self.type_expr())
             }
         }
-        // Emit any final trivia inside the schema node.
-        self.skip_trivia();
-        self.builder.finish_node();
-        let cst = self.builder.finish();
-        Parsed {
-            cst,
-            schema: ast::Schema {
-                attrs: Vec::new(),
-                docs,
-                items,
+    }
+
+    fn field(&mut self) -> Option<ast::Field> {
+        let start = self.pos;
+        let docs = self.docs(DocKind::Outer);
+        let attrs = self.attrs();
+        let name = self.identifier()?;
+        let is_optional = self.eat(Punctuation::QuestionMark);
+        self.expect(&TokenKind::Punctuation(Punctuation::Colon));
+        let typ = self.type_expr();
+        Some(ast::Field {
+            docs,
+            attrs,
+            name,
+            is_optional,
+            typ,
+            span: self.span_since(start),
+        })
+    }
+
+    fn case(&mut self) -> Option<ast::Case> {
+        let start = self.pos;
+        let docs = self.docs(DocKind::Outer);
+        let attrs = self.attrs();
+        let name = self.identifier()?;
+        let typ = self.eat(Punctuation::Colon).then(|| self.type_expr());
+        Some(ast::Case {
+            docs,
+            attrs,
+            name,
+            typ,
+            span: self.span_since(start),
+        })
+    }
+
+    fn import_tree(&mut self) -> Option<ast::ImportTree> {
+        if self.eat(Punctuation::Asterisk) {
+            return Some(ast::ImportTree::Wildcard);
+        }
+        self.nested(Self::import_path)
+    }
+
+    /// Parses an import tree that starts with a path.
+    fn import_path(&mut self) -> Option<ast::ImportTree> {
+        let is_absolute = self.eat_path_separator();
+        let mut path = ast::Path {
+            is_absolute,
+            segments: vec![self.identifier()?],
+        };
+        while self.eat_path_separator() {
+            if self.eat(Punctuation::Asterisk) {
+                let trees = vec![ast::ImportTree::Wildcard];
+                return Some(ast::ImportTree::Group { path, trees });
+            }
+            if self.at(&TokenKind::Open(Delimiter::Brace)) {
+                let trees = self.list(Delimiter::Brace, Self::import_tree);
+                return Some(ast::ImportTree::Group { path, trees });
+            }
+            path.segments.push(self.identifier()?);
+        }
+        Some(ast::ImportTree::Path(path))
+    }
+
+    /// Parses the lines of documentation of the given kind.
+    fn docs(&mut self, kind: DocKind) -> ast::Docs {
+        let mut lines = Vec::new();
+        while let Some(token) = self.tokens.get(self.pos)
+            && let TokenKind::Doc(token_kind, text) = &token.kind
+            && *token_kind == kind
+        {
+            lines.push(ast::DocLine {
+                text: text.clone(),
+                span: token.span.clone(),
+            });
+            self.pos += 1;
+        }
+        ast::Docs { lines }
+    }
+}
+
+/// Types, attributes, and names.
+impl Parser {
+    /// Parses a type, which is [`ast::TypeKind::Missing`] if there is none.
+    fn type_expr(&mut self) -> ast::TypeExpr {
+        let start = self.pos;
+        let kind = self.nested(|parser| {
+            if parser.at(&TokenKind::Open(Delimiter::Bracket)) {
+                return Some(parser.collection_type());
+            }
+            let path = parser.path()?;
+            let args = parser.angle_list(|parser| Some(parser.type_expr()));
+            Some(ast::TypeKind::Instance { path, args })
+        });
+        ast::TypeExpr {
+            kind: kind.unwrap_or(ast::TypeKind::Missing),
+            span: if self.pos == start {
+                self.next_span()
+            } else {
+                self.span_since(start)
             },
         }
     }
 
-    // --- Cursor primitives ---------------------------------------------------
-
-    fn is_at_end(&self) -> bool {
-        self.cursor >= self.tokens.len()
-    }
-
-    /// Skip and emit trivia tokens at the current cursor. Trivia = whitespace
-    /// + non-doc comments. Doc comments are part of the grammar.
-    fn skip_trivia(&mut self) {
-        while let Some(tok) = self.tokens.get(self.cursor) {
-            if matches!(
-                tok.kind,
-                TokenKind::Whitespace | TokenKind::Comment { .. } | TokenKind::Error
-            ) {
-                let tok = tok.clone();
-                self.builder.token(tok);
-                self.cursor += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    /// Returns a reference to the next significant token without consuming
-    /// trivia. Useful when peeking is read-only.
-    fn peek_significant(&self) -> Option<&Token> {
-        let mut i = self.cursor;
-        while let Some(tok) = self.tokens.get(i) {
-            if matches!(
-                tok.kind,
-                TokenKind::Whitespace | TokenKind::Comment { .. } | TokenKind::Error
-            ) {
-                i += 1;
-            } else {
-                return Some(tok);
-            }
-        }
-        None
-    }
-
-    fn at_eof(&self) -> bool {
-        self.peek_significant().is_none()
-    }
-
-    /// Consumes the next token regardless of kind. Used for error recovery.
-    fn bump_any(&mut self) {
-        if let Some(tok) = self.tokens.get(self.cursor) {
-            let tok = tok.clone();
-            self.builder.token(tok);
-            self.cursor += 1;
-        }
-    }
-
-    /// Bumps the next significant token. Caller must have verified it exists.
-    fn bump(&mut self) -> Token {
-        self.skip_trivia();
-        let tok = self.tokens[self.cursor].clone();
-        self.builder.token(tok.clone());
-        self.cursor += 1;
-        tok
-    }
-
-    // --- Predicates ----------------------------------------------------------
-
-    fn at_punct(&self, kind: PunctuationKind) -> bool {
-        matches!(
-            self.peek_significant().map(|t| &t.kind),
-            Some(TokenKind::Punctuation(s)) if s.kind == kind
-        )
-    }
-
-    fn at_keyword(&self, name: &str) -> bool {
-        match self.peek_significant().map(|t| &t.kind) {
-            Some(TokenKind::Identifier(s)) => &**s == name,
-            _ => false,
-        }
-    }
-
-    fn at_doc(&self, kind: DocKind) -> bool {
-        matches!(
-            self.peek_significant().map(|t| &t.kind),
-            Some(TokenKind::Doc { kind: k, .. }) if *k == kind
-        )
-    }
-
-    fn at_open(&self, expected: tokens::DelimiterKind) -> bool {
-        matches!(
-            self.peek_significant().map(|t| &t.kind),
-            Some(TokenKind::Delimiter(tokens::DelimiterSymbol::Open(k))) if *k == expected
-        )
-    }
-
-    fn at_close(&self, expected: tokens::DelimiterKind) -> bool {
-        matches!(
-            self.peek_significant().map(|t| &t.kind),
-            Some(TokenKind::Delimiter(tokens::DelimiterSymbol::Close(k))) if *k == expected
-        )
-    }
-
-    /// Eats a punctuation if present. Returns whether it matched.
-    fn eat_punct(&mut self, kind: PunctuationKind) -> bool {
-        if self.at_punct(kind) {
-            self.bump();
-            true
+    /// Parses a type `[T]` or `[K: V]`.
+    fn collection_type(&mut self) -> ast::TypeKind {
+        self.pos += 1;
+        let first = Box::new(self.type_expr());
+        let kind = if self.eat(Punctuation::Colon) {
+            let value = Box::new(self.type_expr());
+            ast::TypeKind::Map { key: first, value }
         } else {
-            false
-        }
-    }
-
-    fn eat_keyword(&mut self, name: &str) -> bool {
-        if self.at_keyword(name) {
-            self.bump();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expect_punct(&mut self, kind: PunctuationKind) -> bool {
-        if self.at_punct(kind) {
-            self.bump();
-            true
-        } else {
-            self.error(&format!("Expected `{}`.", kind));
-            false
-        }
-    }
-
-    fn expect_open(&mut self, kind: tokens::DelimiterKind) -> bool {
-        if self.at_open(kind) {
-            self.bump();
-            true
-        } else {
-            self.error(&format!("Expected `{}`.", kind.open()));
-            false
-        }
-    }
-
-    fn expect_close(&mut self, kind: tokens::DelimiterKind) -> bool {
-        if self.at_close(kind) {
-            self.bump();
-            true
-        } else {
-            self.error(&format!("Expected `{}`.", kind.close()));
-            false
-        }
-    }
-
-    fn error(&self, msg: &str) {
-        let span = if let Some(tok) = self.peek_significant() {
-            tok.span().clone()
-        } else if let Some(last) = self.tokens.last() {
-            ir::Span::new(self.src, last.end(), last.end())
-        } else {
-            ir::Span::new(self.src, 0, 0)
+            ast::TypeKind::Sequence(first)
         };
-        Diagnostic::error(msg.to_string())
-            .with_span(Some(span.clone()))
-            .with_label(Label::new(span, msg.to_string()))
-            .emit();
+        self.expect(&TokenKind::Close(Delimiter::Bracket));
+        kind
     }
 
-    // --- Composed-token helpers ----------------------------------------------
-
-    /// Match `::`. Returns true and consumes both colons if present.
-    fn eat_double_colon(&mut self) -> bool {
-        let mut i = self.cursor;
-        // Skip trivia.
-        while let Some(tok) = self.tokens.get(i) {
-            if matches!(
-                tok.kind,
-                TokenKind::Whitespace | TokenKind::Comment { .. } | TokenKind::Error
-            ) {
-                i += 1;
-            } else {
-                break;
-            }
-        }
-        let Some(t1) = self.tokens.get(i) else {
-            return false;
-        };
-        let TokenKind::Punctuation(s1) = &t1.kind else {
-            return false;
-        };
-        if s1.kind != PunctuationKind::Colon || !s1.is_composed {
-            return false;
-        }
-        let Some(t2) = self.tokens.get(i + 1) else {
-            return false;
-        };
-        let TokenKind::Punctuation(s2) = &t2.kind else {
-            return false;
-        };
-        if s2.kind != PunctuationKind::Colon {
-            return false;
-        }
-        // Consume both — including any leading trivia.
-        self.bump();
-        self.bump();
-        true
-    }
-
-    /// Match a closing angle bracket `>`. We accept either standalone or
-    /// composed (e.g. when followed by another `>` or `=`), so that nested
-    /// generics like `Box<Vec<T>>` parse.
-    fn eat_angle_close(&mut self) -> bool {
-        if matches!(
-            self.peek_significant().map(|t| &t.kind),
-            Some(TokenKind::Punctuation(s)) if s.kind == PunctuationKind::AngleClose
-        ) {
-            self.bump();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn at_angle_close(&self) -> bool {
-        matches!(
-            self.peek_significant().map(|t| &t.kind),
-            Some(TokenKind::Punctuation(s)) if s.kind == PunctuationKind::AngleClose
-        )
-    }
-
-    // --- Grammar -------------------------------------------------------------
-
-    fn parse_docs(&mut self, kind: DocKind) -> ast::Docs {
-        let mut docs = Vec::new();
-        loop {
-            self.eat_non_doc_trivia();
-            if self.at_doc(kind) {
-                let tok = self.bump();
-                if let TokenKind::Doc { doc, .. } = tok.kind {
-                    docs.push(doc);
-                }
-            } else {
-                break;
-            }
-        }
-        ast::Docs(docs)
-    }
-
-    /// Skip whitespace and non-doc comments without crossing a doc token.
-    fn eat_non_doc_trivia(&mut self) {
-        while let Some(tok) = self.tokens.get(self.cursor) {
-            if matches!(
-                tok.kind,
-                TokenKind::Whitespace | TokenKind::Comment { .. } | TokenKind::Error
-            ) {
-                let tok = tok.clone();
-                self.builder.token(tok);
-                self.cursor += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn parse_item(&mut self) -> Option<ast::Item> {
-        // Decide between an import directive and a definition.
-        // Both can be preceded by docs and attrs (defs), but imports cannot.
-        // We peek past docs and attrs to find the keyword.
-        let saved = self.cursor;
-
-        // Lookahead skipping trivia, docs, and balanced attribute groups.
-        let kw = self.lookahead_item_keyword();
-        let _ = saved;
-        match kw {
-            Some(ItemKw::Import) => self.parse_import().map(ast::Item::Import),
-            Some(ItemKw::Def) => self.parse_def().map(ast::Item::Def),
-            None => None,
-        }
-    }
-
-    /// Looks ahead past leading docs/attrs and returns which keyword starts
-    /// the next item.
-    fn lookahead_item_keyword(&self) -> Option<ItemKw> {
-        let mut i = self.cursor;
-        loop {
-            let tok = self.tokens.get(i)?;
-            match &tok.kind {
-                TokenKind::Whitespace
-                | TokenKind::Comment { .. }
-                | TokenKind::Doc { .. }
-                | TokenKind::Error => i += 1,
-                TokenKind::Punctuation(s) if s.kind == PunctuationKind::Hash => {
-                    // Attribute: skip past `#[...]`.
-                    i += 1;
-                    // Optional whitespace before `[`.
-                    while let Some(t) = self.tokens.get(i) {
-                        if matches!(
-                            t.kind,
-                            TokenKind::Whitespace | TokenKind::Comment { .. } | TokenKind::Error
-                        ) {
-                            i += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    if !matches!(
-                        self.tokens.get(i).map(|t| &t.kind),
-                        Some(TokenKind::Delimiter(tokens::DelimiterSymbol::Open(
-                            tokens::DelimiterKind::Bracket
-                        )))
-                    ) {
-                        return None;
-                    }
-                    i += 1;
-                    let mut depth = 1usize;
-                    while depth > 0 {
-                        match self.tokens.get(i).map(|t| &t.kind) {
-                            None => return None,
-                            Some(TokenKind::Delimiter(tokens::DelimiterSymbol::Open(_))) => {
-                                depth += 1
-                            }
-                            Some(TokenKind::Delimiter(tokens::DelimiterSymbol::Close(_))) => {
-                                depth -= 1
-                            }
-                            _ => {}
-                        }
-                        i += 1;
-                    }
-                }
-                TokenKind::Identifier(s) => {
-                    return match &**s {
-                        "import" => Some(ItemKw::Import),
-                        "record" | "variant" | "alias" | "opaque" | "wrapper" => Some(ItemKw::Def),
-                        _ => None,
-                    };
-                }
-                _ => return None,
-            }
-        }
-    }
-
-    fn parse_def(&mut self) -> Option<ast::Def> {
-        self.builder.start_node(SyntaxKind::Def);
-        let docs = self.parse_docs(DocKind::Preceding);
-        let attrs = self.parse_attrs();
-
-        self.skip_trivia();
-        let kw = match self.peek_significant().map(|t| &t.kind) {
-            Some(TokenKind::Identifier(s)) => {
-                match &**s {
-                    "record" => DefKw::Record,
-                    "variant" => DefKw::Variant,
-                    "alias" => DefKw::Alias,
-                    "opaque" => DefKw::Opaque,
-                    "wrapper" => DefKw::Wrapper,
-                    _ => {
-                        self.error(
-                            "Expected `record`, `variant`, `alias`, `opaque`, or `wrapper`.",
-                        );
-                        self.builder.finish_node();
-                        return None;
-                    }
-                }
-            }
-            _ => {
-                self.error("Expected a definition keyword.");
-                self.builder.finish_node();
-                return None;
-            }
-        };
-        self.bump(); // keyword
-
-        let Some(name) = self.parse_identifier() else {
-            self.builder.finish_node();
-            return None;
-        };
-        let vars = self.parse_type_vars();
-
-        let kind = match kw {
-            DefKw::Record => {
-                self.expect_open(tokens::DelimiterKind::Brace);
-                let fields = self.parse_separated(
-                    PunctuationKind::Comma,
-                    |p| p.at_close(tokens::DelimiterKind::Brace) || p.at_eof(),
-                    |p| p.parse_field(),
-                );
-                self.expect_close(tokens::DelimiterKind::Brace);
-                ast::DefKind::RecordType(ast::RecordTypeDef { fields })
-            }
-            DefKw::Variant => {
-                self.expect_open(tokens::DelimiterKind::Brace);
-                let variants = self.parse_separated(
-                    PunctuationKind::Comma,
-                    |p| p.at_close(tokens::DelimiterKind::Brace) || p.at_eof(),
-                    |p| p.parse_variant(),
-                );
-                self.expect_close(tokens::DelimiterKind::Brace);
-                ast::DefKind::VariantType(ast::VariantTypeDef { variants })
-            }
-            DefKw::Alias => {
-                self.expect_punct(PunctuationKind::Colon);
-                let aliased = self.parse_type_expr().unwrap_or(ast::TypeExpr::Missing);
-                ast::DefKind::Alias(ast::AliasDef { aliased })
-            }
-            DefKw::Opaque => ast::DefKind::OpaqueType(ast::OpaqueTypeDef {}),
-            DefKw::Wrapper => {
-                self.expect_punct(PunctuationKind::Colon);
-                let wrapped = self.parse_type_expr().unwrap_or(ast::TypeExpr::Missing);
-                ast::DefKind::WrapperType(ast::WrapperTypeDef { wrapped })
-            }
-        };
-
-        self.builder.finish_node();
-        Some(ast::Def {
-            name,
-            docs,
-            vars,
-            attrs,
-            kind,
-        })
-    }
-
-    fn parse_field(&mut self) -> Option<ast::Field> {
-        self.builder.start_node(SyntaxKind::Field);
-        let docs = self.parse_docs(DocKind::Preceding);
-        let attrs = self.parse_attrs();
-        let Some(name) = self.parse_identifier() else {
-            self.builder.finish_node();
-            return None;
-        };
-        let is_optional = self.eat_punct(PunctuationKind::QuestionMark);
-        self.expect_punct(PunctuationKind::Colon);
-        let typ = self.parse_type_expr().unwrap_or(ast::TypeExpr::Missing);
-        self.builder.finish_node();
-        Some(ast::Field {
-            name,
-            docs,
-            attrs,
-            typ,
-            is_optional,
-        })
-    }
-
-    fn parse_variant(&mut self) -> Option<ast::Variant> {
-        self.builder.start_node(SyntaxKind::Variant);
-        let docs = self.parse_docs(DocKind::Preceding);
-        let attrs = self.parse_attrs();
-        let Some(name) = self.parse_identifier() else {
-            self.builder.finish_node();
-            return None;
-        };
-        let typ = if self.eat_punct(PunctuationKind::Colon) {
-            self.parse_type_expr()
-        } else {
-            None
-        };
-        self.builder.finish_node();
-        Some(ast::Variant {
-            name,
-            docs,
-            attrs,
-            typ,
-        })
-    }
-
-    fn parse_type_vars(&mut self) -> Vec<ast::TypeVar> {
-        if !self.at_punct(PunctuationKind::AngleOpen) {
-            return Vec::new();
-        }
-        self.builder.start_node(SyntaxKind::TypeVars);
-        self.bump(); // <
-        let mut vars = Vec::new();
-        while !self.at_eof() && !self.at_angle_close() {
-            self.builder.start_node(SyntaxKind::TypeVar);
-            let name_opt = self.parse_identifier();
-            self.builder.finish_node();
-            if let Some(name) = name_opt {
-                vars.push(ast::TypeVar { name });
-            } else {
-                break;
-            }
-            if !self.eat_punct(PunctuationKind::Comma) {
-                break;
-            }
-        }
-        if !self.eat_angle_close() {
-            self.error("Expected `>` to close type variable list.");
-        }
-        self.builder.finish_node();
-        vars
-    }
-
-    fn parse_identifier(&mut self) -> Option<ast::Identifier> {
-        self.skip_trivia();
-        let tok = self.peek_significant()?;
-        let TokenKind::Identifier(s) = &tok.kind else {
-            self.error("Expected an identifier.");
-            return None;
-        };
-        // Keywords share the identifier token kind; whether `record` etc.
-        // act as a keyword is decided contextually at item positions. In
-        // every other position (field, variant, type-variable, and path
-        // segment) they behave as ordinary identifiers.
-        let text = s.clone();
-        let span = tok.span().clone();
-        self.bump();
-        Some(ast::Identifier { text, span })
-    }
-
-    fn parse_path(&mut self) -> Option<ast::Path> {
-        self.builder.start_node(SyntaxKind::Path);
-        let is_absolute = self.eat_double_colon();
-        let mut segments = Vec::new();
-        if let Some(name) = self.parse_identifier() {
-            segments.push(name);
-        } else {
-            self.builder.finish_node();
-            return None;
-        }
-        while self.eat_double_colon() {
-            if let Some(name) = self.parse_identifier() {
-                segments.push(name);
-            } else {
-                break;
-            }
-        }
-        self.builder.finish_node();
-        Some(ast::Path {
-            segments,
-            is_absolute,
-        })
-    }
-
-    fn parse_type_expr(&mut self) -> Option<ast::TypeExpr> {
-        self.builder.start_node(SyntaxKind::TypeExpr);
-        let res = self.parse_type_expr_inner();
-        self.builder.finish_node();
-        res
-    }
-
-    fn parse_type_expr_inner(&mut self) -> Option<ast::TypeExpr> {
-        self.skip_trivia();
-        if self.at_open(tokens::DelimiterKind::Bracket) {
-            self.bump(); // [
-            let left = self.parse_type_expr()?;
-            let expr = if self.eat_punct(PunctuationKind::Colon) {
-                let right = self.parse_type_expr()?;
-                ast::TypeExpr::Map(ast::MapTypeExpr {
-                    key: Box::new(left),
-                    value: Box::new(right),
-                })
-            } else {
-                ast::TypeExpr::Sequence(ast::SequenceTypeExpr {
-                    element: Box::new(left),
-                })
-            };
-            self.expect_close(tokens::DelimiterKind::Bracket);
-            return Some(expr);
-        }
-        // Otherwise an instance: PATH (`<` typeexpr (`,` typeexpr)* `,`? `>`)?
-        let path = self.parse_path()?;
-        let subst = if self.at_punct(PunctuationKind::AngleOpen) {
-            self.builder.start_node(SyntaxKind::TypeSubst);
-            self.bump(); // <
-            let mut subst = Vec::new();
-            while !self.at_eof() && !self.at_angle_close() {
-                let Some(t) = self.parse_type_expr() else {
-                    break;
-                };
-                subst.push(t);
-                if !self.eat_punct(PunctuationKind::Comma) {
-                    break;
-                }
-            }
-            if !self.eat_angle_close() {
-                self.error("Expected `>` to close type substitution list.");
-            }
-            self.builder.finish_node();
-            subst
-        } else {
-            Vec::new()
-        };
-        Some(ast::TypeExpr::Instance(ast::InstanceTypeExpr {
-            path,
-            subst,
-        }))
-    }
-
-    fn parse_attrs(&mut self) -> Vec<ast::Attr> {
+    /// Parses attributes `#[…]`.
+    fn attrs(&mut self) -> Vec<ast::Attr> {
         let mut attrs = Vec::new();
-        loop {
-            self.eat_non_doc_trivia();
-            if !self.at_punct(PunctuationKind::Hash) {
-                break;
-            }
-            // Composed-or-not Hash: doesn't matter here, we just want `#[`.
-            // Look ahead one significant token after `#` to confirm `[`.
-            let mut i = self.cursor + 1;
-            while let Some(t) = self.tokens.get(i) {
-                if matches!(
-                    t.kind,
-                    TokenKind::Whitespace | TokenKind::Comment { .. } | TokenKind::Error
-                ) {
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            if !matches!(
-                self.tokens.get(i).map(|t| &t.kind),
-                Some(TokenKind::Delimiter(tokens::DelimiterSymbol::Open(
-                    tokens::DelimiterKind::Bracket
-                )))
-            ) {
-                break;
-            }
-            self.builder.start_node(SyntaxKind::Attr);
-            self.bump(); // #
-            self.bump(); // [
-            let attr = self.parse_attr_body();
-            self.expect_close(tokens::DelimiterKind::Bracket);
-            self.builder.finish_node();
-            if let Some(attr) = attr {
-                attrs.push(attr);
-            }
+        while self.eat(Punctuation::Hash) {
+            attrs.extend(self.bracketed_attr());
         }
         attrs
     }
 
-    fn parse_attr_body(&mut self) -> Option<ast::Attr> {
-        self.skip_trivia();
-        if !self.starts_with_path() {
-            // Non-path value (literal, etc.) — capture a single token tree.
-            return Some(ast::Attr {
-                kind: ast::AttrKind::Tokens(self.collect_one_token_tree()),
+    /// Parses attributes `#![…]`.
+    fn schema_attrs(&mut self) -> Vec<ast::Attr> {
+        const MARKER: [TokenKind; 2] = [
+            TokenKind::Punctuation(Punctuation::Hash),
+            TokenKind::Punctuation(Punctuation::ExclamationMark),
+        ];
+        let mut attrs = Vec::new();
+        while let Some(tokens) = self.tokens.get(self.pos..self.pos + 2)
+            && tokens.iter().map(|token| &token.kind).eq(&MARKER)
+        {
+            self.pos += 2;
+            attrs.extend(self.bracketed_attr());
+        }
+        attrs
+    }
+
+    /// Parses the part `[…]` of an attribute.
+    fn bracketed_attr(&mut self) -> Option<ast::Attr> {
+        self.expect(&TokenKind::Open(Delimiter::Bracket));
+        let attr = self.attr();
+        self.expect(&TokenKind::Close(Delimiter::Bracket));
+        attr
+    }
+
+    /// Parses the content of an attribute, an argument, or a value.
+    fn attr(&mut self) -> Option<ast::Attr> {
+        let start = self.pos;
+        let kind = self.nested(Self::attr_kind)?;
+        let span = self.span_since(start);
+        Some(ast::Attr { kind, span })
+    }
+
+    fn attr_kind(&mut self) -> Option<ast::AttrKind> {
+        if !self.at_path() {
+            return self.token_tree().map(ast::AttrKind::Tokens);
+        }
+        let path = self.path()?;
+        Some(if self.eat(Punctuation::Equals) {
+            let value = Box::new(self.attr()?);
+            ast::AttrKind::Assign { path, value }
+        } else if self.at(&TokenKind::Open(Delimiter::Parenthesis)) {
+            let args = self.list(Delimiter::Parenthesis, Self::attr);
+            ast::AttrKind::List { path, args }
+        } else {
+            ast::AttrKind::Path(path)
+        })
+    }
+
+    /// Parses a token or a group with balanced delimiters.
+    fn token_tree(&mut self) -> Option<ast::TokenStream> {
+        let end = match self.peek() {
+            Some(TokenKind::Open(_)) => {
+                let end = self.group_ends[self.pos];
+                if end.is_none() {
+                    self.error("Unclosed delimiter.");
+                }
+                end?
+            }
+            Some(TokenKind::Close(_)) | None => {
+                self.error("Expected an attribute or a value.");
+                return None;
+            }
+            Some(_) => self.pos + 1,
+        };
+        let tokens = self.tokens[self.pos..end].to_vec();
+        for token in &tokens {
+            if let TokenKind::Doc(..) = token.kind {
+                self.error("Attributes cannot contain documentation.");
+            }
+            self.pos += 1;
+        }
+        Some(ast::TokenStream(tokens))
+    }
+
+    fn path(&mut self) -> Option<ast::Path> {
+        let is_absolute = self.eat_path_separator();
+        let mut segments = vec![self.identifier()?];
+        while self.eat_path_separator() {
+            segments.push(self.identifier()?);
+        }
+        Some(ast::Path {
+            is_absolute,
+            segments,
+        })
+    }
+
+    /// Whether a path comes next.
+    fn at_path(&self) -> bool {
+        matches!(self.peek(), Some(TokenKind::Identifier(_))) || self.at_path_separator()
+    }
+
+    fn identifier(&mut self) -> Option<ast::Identifier> {
+        if let Some(token) = self.tokens.get(self.pos)
+            && let TokenKind::Identifier(name) = &token.kind
+        {
+            self.pos += 1;
+            return Some(ast::Identifier {
+                name: name.clone(),
+                span: token.span.clone(),
             });
         }
-        let path = self.parse_path()?;
-        // After the path, decide between assignment, list, or bare path.
-        if self.at_punct(PunctuationKind::Equals) {
-            self.bump();
-            let value = self.parse_attr_body()?;
-            Some(ast::Attr {
-                kind: ast::AttrKind::Assign(ast::AttrAssign {
-                    path,
-                    value: Box::new(value),
-                }),
-            })
-        } else if self.at_open(tokens::DelimiterKind::Parenthesis) {
-            self.bump(); // (
-            let elements = self.parse_separated(
-                PunctuationKind::Comma,
-                |p| p.at_close(tokens::DelimiterKind::Parenthesis) || p.at_eof(),
-                |p| p.parse_attr_body(),
-            );
-            self.expect_close(tokens::DelimiterKind::Parenthesis);
-            Some(ast::Attr {
-                kind: ast::AttrKind::List(ast::AttrList { path, elements }),
-            })
-        } else {
-            Some(ast::Attr {
-                kind: ast::AttrKind::Path(path),
-            })
+        self.error("Expected an identifier.");
+        None
+    }
+}
+
+/// Lists and single tokens.
+impl Parser {
+    /// Parses elements separated by commas between delimiters.
+    fn list<T>(
+        &mut self,
+        delimiter: Delimiter,
+        element: impl Fn(&mut Self) -> Option<T>,
+    ) -> Vec<T> {
+        if !self.expect(&TokenKind::Open(delimiter)) {
+            return Vec::new();
         }
+        self.elements(&TokenKind::Close(delimiter), element)
     }
 
-    /// Capture a single token tree: either one non-delimiter token or one
-    /// balanced delimiter group. Used for free-form attribute values.
-    fn collect_one_token_tree(&mut self) -> ast::TokenStream {
-        let mut tokens = Vec::new();
-        self.skip_trivia();
-        let Some(tok) = self.peek_significant() else {
-            return ast::TokenStream(tokens);
-        };
-        match &tok.kind {
-            TokenKind::Delimiter(tokens::DelimiterSymbol::Open(_)) => {
-                let mut depth: i32 = 0;
-                loop {
-                    self.skip_trivia();
-                    let Some(t) = self.peek_significant() else {
-                        break;
-                    };
-                    let is_open = matches!(
-                        t.kind,
-                        TokenKind::Delimiter(tokens::DelimiterSymbol::Open(_))
-                    );
-                    let is_close = matches!(
-                        t.kind,
-                        TokenKind::Delimiter(tokens::DelimiterSymbol::Close(_))
-                    );
-                    let consumed = self.bump();
-                    tokens.push(consumed);
-                    if is_open {
-                        depth += 1;
-                    } else if is_close {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                }
-            }
-            TokenKind::Delimiter(_) => {
-                // A bare closing delimiter — nothing to capture.
-            }
-            _ => {
-                tokens.push(self.bump());
-            }
+    /// Parses elements separated by commas between `<` and `>` if `<` comes next.
+    fn angle_list<T>(&mut self, element: impl Fn(&mut Self) -> Option<T>) -> Vec<T> {
+        if !self.eat(Punctuation::AngleOpen) {
+            return Vec::new();
         }
-        ast::TokenStream(tokens)
+        self.elements(&TokenKind::Punctuation(Punctuation::AngleClose), element)
     }
 
-    /// Whether the next significant token starts a path (identifier or `::`).
-    fn starts_with_path(&self) -> bool {
-        match self.peek_significant().map(|t| &t.kind) {
-            Some(TokenKind::Identifier(_)) => true,
-            Some(TokenKind::Punctuation(s))
-                if s.kind == PunctuationKind::Colon && s.is_composed =>
-            {
-                true
+    /// Parses elements separated by commas up to and including `end`.
+    ///
+    /// Skips tokens up to the next comma or `end` after an invalid element.
+    fn elements<T>(&mut self, end: &TokenKind, element: impl Fn(&mut Self) -> Option<T>) -> Vec<T> {
+        let comma = TokenKind::Punctuation(Punctuation::Comma);
+        let mut elements = Vec::new();
+        while !self.at(end) && self.peek().is_some() {
+            elements.extend(element(self));
+            if !self.at(end) && !self.at(&comma) {
+                self.error(&format!("Expected `,` or `{end}`."));
             }
-            _ => false,
+            while !self.at(end) && !self.at(&comma) && self.peek().is_some() {
+                self.pos = self.group_ends[self.pos].unwrap_or(self.pos + 1);
+            }
+            self.eat(Punctuation::Comma);
         }
+        self.expect(end);
+        elements
     }
 
-    fn parse_import(&mut self) -> Option<ast::Import> {
-        self.builder.start_node(SyntaxKind::Import);
-        if !self.eat_keyword("import") {
-            self.error("Expected `import`.");
-            self.builder.finish_node();
+    /// Parses something that can contain itself up to the maximal depth.
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        if self.depth == MAX_DEPTH {
+            self.error("This is nested too deeply.");
             return None;
         }
-        let tree = self.parse_import_tree();
-        self.builder.finish_node();
-        tree.map(|tree| ast::Import { tree })
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
-    fn parse_import_tree(&mut self) -> Option<ast::ImportTree> {
-        self.builder.start_node(SyntaxKind::ImportTree);
-        let res = self.parse_import_tree_inner();
-        self.builder.finish_node();
-        res
+    fn peek(&self) -> Option<&TokenKind> {
+        self.tokens.get(self.pos).map(|token| &token.kind)
     }
 
-    fn parse_import_tree_inner(&mut self) -> Option<ast::ImportTree> {
-        self.skip_trivia();
-        if self.at_punct(PunctuationKind::Asterisk) {
-            self.bump();
-            return Some(ast::ImportTree::Wildcard);
-        }
-        // Path with optional `::{...}` or `::*` group.
-        let is_absolute = self.eat_double_colon();
-        let mut segments = Vec::new();
-        loop {
-            let Some(name) = self.parse_identifier() else {
-                if segments.is_empty() {
-                    return None;
-                }
-                break;
-            };
-            segments.push(name);
-            // Need to peek for `::` and decide whether to continue or branch.
-            if !self.eat_double_colon() {
-                break;
-            }
-            // After `::`, decide between continuing path, `{...}` group, or `*`.
-            if self.at_open(tokens::DelimiterKind::Brace)
-                || self.at_punct(PunctuationKind::Asterisk)
-            {
-                break;
-            }
-        }
-        // After path: maybe `{...}` or `*` for group/wildcard, else plain Path.
-        if self.at_open(tokens::DelimiterKind::Brace) {
-            self.bump(); // {
-            let trees = self.parse_separated(
-                PunctuationKind::Comma,
-                |p| p.at_close(tokens::DelimiterKind::Brace) || p.at_eof(),
-                |p| p.parse_import_tree(),
-            );
-            self.expect_close(tokens::DelimiterKind::Brace);
-            return Some(ast::ImportTree::Group {
-                path: ast::Path {
-                    segments,
-                    is_absolute,
-                },
-                trees,
-            });
-        }
-        if self.at_punct(PunctuationKind::Asterisk) {
-            self.bump();
-            return Some(ast::ImportTree::Group {
-                path: ast::Path {
-                    segments,
-                    is_absolute,
-                },
-                trees: vec![ast::ImportTree::Wildcard],
-            });
-        }
-        Some(ast::ImportTree::Path(ast::Path {
-            segments,
-            is_absolute,
-        }))
+    /// Whether the next token is of the given kind.
+    fn at(&self, kind: &TokenKind) -> bool {
+        self.peek() == Some(kind)
     }
 
-    /// Generic separated-list parser. Stops at the terminator predicate or
-    /// when the element parser returns `None`.
-    fn parse_separated<T, Term, ParseEl>(
-        &mut self,
-        sep: PunctuationKind,
-        term: Term,
-        mut parse_el: ParseEl,
-    ) -> Vec<T>
-    where
-        Term: Fn(&Self) -> bool,
-        ParseEl: FnMut(&mut Self) -> Option<T>,
-    {
-        let mut out = Vec::new();
-        loop {
-            self.skip_trivia();
-            if term(self) {
-                break;
-            }
-            let Some(el) = parse_el(self) else {
-                // Recovery: bump until separator, terminator, or EOF.
-                while !term(self) && !self.at_punct(sep) && !self.at_eof() {
-                    self.bump_any();
-                }
-                if !self.eat_punct(sep) {
-                    break;
-                }
-                continue;
-            };
-            out.push(el);
-            self.skip_trivia();
-            if !self.eat_punct(sep) {
-                break;
-            }
+    /// Consumes the next token if it is the given punctuation.
+    fn eat(&mut self, punctuation: Punctuation) -> bool {
+        let is_next = self.at(&TokenKind::Punctuation(punctuation));
+        if is_next {
+            self.pos += 1;
         }
-        out
+        is_next
+    }
+
+    /// Consumes the next token if it is of the given kind or else reports an error.
+    ///
+    /// Returns whether it was.
+    fn expect(&mut self, kind: &TokenKind) -> bool {
+        let is_next = self.at(kind);
+        if is_next {
+            self.pos += 1;
+        } else {
+            self.error(&format!("Expected `{kind}`."));
+        }
+        is_next
+    }
+
+    /// Whether `::` comes next.
+    fn at_path_separator(&self) -> bool {
+        const COLON: TokenKind = TokenKind::Punctuation(Punctuation::Colon);
+        matches!(
+            self.tokens.get(self.pos..self.pos + 2),
+            Some([first, second]) if first.is_joined && first.kind == COLON && second.kind == COLON
+        )
+    }
+
+    /// Consumes `::` if it comes next.
+    fn eat_path_separator(&mut self) -> bool {
+        let is_next = self.at_path_separator();
+        if is_next {
+            self.pos += 2;
+        }
+        is_next
+    }
+
+    /// The span from the token at index `start` to the last consumed token.
+    fn span_since(&self, start: usize) -> ir::Span {
+        let start = self.tokens[start].span.start;
+        let end = self.tokens[self.pos - 1].span.end;
+        ir::Span::new(self.src, start, end)
+    }
+
+    /// The span of the next token, which is empty at the end of the text.
+    fn next_span(&self) -> ir::Span {
+        match self.tokens.get(self.pos) {
+            Some(token) => token.span.clone(),
+            None => ir::Span::new(self.src, self.end, self.end),
+        }
+    }
+
+    /// Reports an error at the next token, unless there already is one.
+    fn error(&mut self, message: &str) {
+        self.is_recovering = true;
+        if self.last_error.replace(self.pos) == Some(self.pos) {
+            return;
+        }
+        Diagnostic::error(message)
+            .with_labeled_span(Some(self.next_span()), message)
+            .emit();
     }
 }
 
-enum ItemKw {
-    Import,
-    Def,
-}
-
-#[derive(Clone, Copy)]
-enum DefKw {
-    Record,
-    Variant,
-    Alias,
-    Opaque,
-    Wrapper,
+/// Finds the ends of all groups with balanced delimiters.
+///
+/// The result contains for every token the index after the group that it opens.
+fn group_ends(tokens: &[Token]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tokens.len()];
+    let mut unclosed = Vec::new();
+    for (idx, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::Open(delimiter) => unclosed.push((idx, delimiter)),
+            TokenKind::Close(delimiter) => {
+                match unclosed.pop() {
+                    Some((start, opened)) if opened == delimiter => ends[start] = Some(idx + 1),
+                    // None of the groups around the wrong delimiter are balanced.
+                    _ => unclosed.clear(),
+                }
+            }
+            _ => {}
+        }
+    }
+    ends
 }

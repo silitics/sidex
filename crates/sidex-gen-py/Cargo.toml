@@ -10,9 +10,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dev-dependencies]
-sidex-core.workspace = true
-sidex-diagnostics.workspace = true
-tempfile = "3"
+sidex-testing.workspace = true
 
 [dependencies]
 sidex-gen.workspace = true
@@ -21,7 +19,6 @@ sidex-attrs-api.workspace = true
 sidex-attrs-json.workspace = true
 sidex-attrs-py.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

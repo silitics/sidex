@@ -4,28 +4,28 @@
  * Values of these types are what `JSON.parse` returns for data produced by any
  * Sidex implementation. 64-bit integers beyond `Number.MAX_SAFE_INTEGER` are
  * decimal strings, because JavaScript numbers cannot represent them exactly.
- * Non-finite floats are the strings
- * `"NaN"`, `"+Infinity"`, and `"-Infinity"`, because JSON numbers cannot
- * represent them. The companion objects convert between these representations
- * and JavaScript values.
+ * Non-finite floats are the strings `"NaN"`, `"+Infinity"`, and `"-Infinity"`,
+ * because JSON numbers cannot represent them. The companion objects convert
+ * between these representations and JavaScript values.
  *
  * @module
  */
 
 import type { Nominal } from "./nominal.js"
-import { isDate, isTimestamp } from "./temporal.js"
+import { isDate, parseTimestamp } from "./temporal.js"
 
 /**
  * A string.
  *
- * We do not need `Nominal` here because any `string` is a valid Sidex string.
+ * We do not need `Nominal` here because any `string` without lone surrogates is a valid
+ * Sidex string.
  */
 export type String = string
 
 export const String = {
-  /** Checks a JSON string without coercion. */
+  /** Checks a JSON string without coercion. Lone surrogates are not valid Unicode. */
   is(value: unknown): value is String {
-    return typeof value === "string"
+    return typeof value === "string" && !/\p{Surrogate}/u.test(value)
   },
 }
 
@@ -206,11 +206,7 @@ function bigInt<T extends number | string>(
       if (typeof value === "number") {
         return Number.isInteger(value) && inRange(BigInt(value))
       }
-      return (
-        typeof value === "string" &&
-        (min < 0n ? /^[+-]?[0-9]+$/ : /^\+?[0-9]+$/).test(value) &&
-        inRange(BigInt(value))
-      )
+      return typeof value === "string" && isDecimal(value, min, max)
     },
     fromBigInt,
     toBigInt(value: T): bigint {
@@ -228,6 +224,18 @@ function bigInt<T extends number | string>(
   }
 }
 
+/**
+ * Checks whether a text is a decimal integer in a range, as in map keys and
+ * 64-bit integers.
+ *
+ * @internal
+ */
+export function isDecimal(text: string, min: bigint, max: bigint): boolean {
+  if (!(min < 0n ? /^[+-]?[0-9]+$/ : /^\+?[0-9]+$/).test(text)) return false
+  const value = BigInt(text)
+  return min <= value && value <= max
+}
+
 // ---- Floats ----------------------------------------------------------------
 
 /**
@@ -241,14 +249,14 @@ export type NonFinite = "NaN" | "+Infinity" | "Infinity" | "-Infinity"
  */
 export type F32 = Nominal<number | NonFinite, "::core::builtins::f32">
 
-export const F32 = float<F32>()
+export const F32 = float<F32>((value) => Number.isFinite(Math.fround(value)))
 
 /**
  * A 64-bit float, represented as a number or, if it is not finite, as a string.
  */
 export type F64 = Nominal<number | NonFinite, "::core::builtins::f64">
 
-export const F64 = float<F64>()
+export const F64 = float<F64>(Number.isFinite)
 
 /**
  * Operations of a float type.
@@ -256,17 +264,17 @@ export const F64 = float<F64>()
 export interface Float<T> {
   /** Checks whether the value is a finite number or an accepted non-finite string. */
   is(value: unknown): value is T
-  /** Converts a number to the type. */
+  /** Converts a number to the type. Numbers out of range become infinite. */
   fromNumber(value: number): T
   /** Converts a value of the type to a number. */
   toNumber(value: T): number
 }
 
-function float<T>(): Float<T> {
+function float<T>(inRange: (value: number) => boolean): Float<T> {
   return {
     is(value: unknown): value is T {
       return (
-        (typeof value === "number" && Number.isFinite(value)) ||
+        (typeof value === "number" && inRange(value)) ||
         value === "NaN" ||
         value === "Infinity" ||
         value === "+Infinity" ||
@@ -274,7 +282,7 @@ function float<T>(): Float<T> {
       )
     },
     fromNumber(value: number): T {
-      if (Number.isFinite(value)) return value as T
+      if (inRange(value)) return value as T
       if (Number.isNaN(value)) return "NaN" as T
       return (value > 0 ? "+Infinity" : "-Infinity") as T
     },
@@ -376,15 +384,22 @@ export type Timestamp = Nominal<string, "::core::builtins::timestamp">
 export const Timestamp = {
   /** Checks a timestamp accepted by the Rust JSON reader. */
   is(value: unknown): value is Timestamp {
-    return isTimestamp(value)
+    return parseTimestamp(value) !== null
   },
   /** Converts a JavaScript date. */
   fromDate(date: globalThis.Date): Timestamp {
     return date.toISOString() as Timestamp
   },
-  /** Converts to a JavaScript date, which has millisecond precision. */
+  /**
+   * Converts to a JavaScript date, which has millisecond precision.
+   *
+   * @throws {TypeError} If the string is not a timestamp.
+   */
   toDate(value: Timestamp): globalThis.Date {
-    return new globalThis.Date(value)
+    const milliseconds = parseTimestamp(value)
+    if (milliseconds === null)
+      throw new TypeError(`${value} is not a timestamp`)
+    return new globalThis.Date(milliseconds)
   },
   /** Returns the current time. */
   now(): Timestamp {
@@ -407,15 +422,24 @@ export const Date = {
 // ---- Compound types --------------------------------------------------------
 
 /**
+ * Maximum number of nested arrays and objects that the Rust runtime reads.
+ */
+export const MAX_DEPTH = 127
+
+/**
  * A JSON value.
  */
 export type Json =
   null | boolean | number | string | Json[] | { [key: string]: Json }
 
 export const Json = {
-  /** Checks JSON values, rejecting cycles and JavaScript-only values. */
-  is(value: unknown): value is Json {
-    return isJsonValue(value)
+  /**
+   * Checks JSON values, rejecting JavaScript-only values, cycles, and values
+   * nested deeper than {@link MAX_DEPTH}. The `depth` is the number of arrays and
+   * objects around the value.
+   */
+  is(value: unknown, depth = 0): value is Json {
+    return isJsonValue(value, depth, new Set())
   },
 }
 
@@ -453,10 +477,11 @@ export function entries<K extends string, V>(
 /** Checks containers without requiring a JSON serialization round trip. */
 function isJsonValue(
   value: unknown,
-  ancestors = new Set<object>(),
+  depth: number,
+  ancestors: Set<object>,
 ): value is Json {
-  if (value === null || typeof value === "string" || typeof value === "boolean")
-    return true
+  if (value === null || typeof value === "boolean") return true
+  if (typeof value === "string") return String.is(value)
   if (typeof value === "number") return Number.isFinite(value)
   if (
     typeof value !== "object" ||
@@ -465,11 +490,12 @@ function isJsonValue(
       Object.getPrototypeOf(value) !== null)
   )
     return false
-  if (ancestors.has(value)) return false
+  if (ancestors.has(value) || depth >= MAX_DEPTH) return false
   ancestors.add(value)
-  const valid = (
-    Array.isArray(value) ? Array.from(value) : Object.values(value)
-  ).every((item) => isJsonValue(item, ancestors))
+  const items = Array.isArray(value)
+    ? Array.from(value)
+    : [...Object.keys(value), ...Object.values(value)]
+  const valid = items.every((item) => isJsonValue(item, depth + 1, ancestors))
   ancestors.delete(value)
   return valid
 }

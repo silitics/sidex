@@ -213,11 +213,10 @@ fn digit_value(char: char) -> Option<u32> {
     })
 }
 
-/// Checks standard Base64 text with or without padding and returns the number
-/// of bytes it encodes.
+/// Checks standard Base64 text and returns the number of bytes it encodes.
 ///
-/// Like the `base64` crate, the bits that the last character does not use must
-/// be zero.
+/// The padding may be incomplete or missing. The bits that the last character does
+/// not use must be zero.
 fn decoded_len(chars: impl Iterator<Item = char>) -> Option<usize> {
     let (mut digits, mut padding, mut last_digit) = (0, 0, 0);
     for char in chars {
@@ -236,8 +235,8 @@ fn decoded_len(chars: impl Iterator<Item = char>) -> Option<usize> {
         3 => (2, 2),
         _ => return None,
     };
-    let expected_padding = (4 - digits % 4) % 4;
-    if (padding != 0 && padding != expected_padding) || last_digit & ((1 << unused_bits) - 1) != 0 {
+    let max_padding = (4 - digits % 4) % 4;
+    if padding > max_padding || last_digit & ((1 << unused_bits) - 1) != 0 {
         return None;
     }
     Some(digits / 4 * 3 + trailing_bytes)
@@ -277,7 +276,7 @@ mod tests {
         let decoded: Bytes<'_> = json::from_str("\"Zm\\u0038=\"").unwrap();
         assert_eq!(decoded, Bytes::new(b"fo"));
         for text in [
-            "\"Z\"", "\"Zm9=\"", "\"Zh==\"", "\"Zg=\"", "\"Zg=a\"", "\"Z===\"", "\"Zm8*\"", "1",
+            "\"Z\"", "\"Zm9=\"", "\"Zh==\"", "\"Zg=a\"", "\"Z===\"", "\"Zm8*\"", "1",
         ] {
             assert!(json::from_str::<Bytes<'_>>(text).is_err(), "{text}");
         }

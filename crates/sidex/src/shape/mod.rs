@@ -143,6 +143,14 @@ impl Shape {
         }
     }
 
+    /// Returns the shape of the innermost type if the shape describes a wrapper.
+    pub(crate) fn unwrapped(&'static self) -> &'static Shape {
+        match self.kind {
+            ShapeKind::Wrapper(inner) => inner().unwrapped(),
+            _ => self,
+        }
+    }
+
     /// Returns the variant structure if the shape describes a variant.
     pub fn as_variant(&self) -> Option<&VariantShape> {
         match &self.kind {

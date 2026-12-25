@@ -85,3 +85,25 @@ variant Tree {
     Leaf: string,
     Branch: Branch,
 }
+
+#[json(type = "string", schema = "https://example.com/token.json")]
+opaque Token
+
+variant Never {}
+
+record Page<T> {
+    items: [T],
+    next: Link<T>,
+}
+
+variant Link<T> {
+    None,
+    Item: T,
+}
+
+wrapper Batch<T>: [T]
+
+record Report {
+    pages: Page<u8>,
+    batch: Batch<bool>,
+}

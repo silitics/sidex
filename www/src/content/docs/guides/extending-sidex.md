@@ -16,7 +16,7 @@ sidex generate ir generated/ir
 
 Read `generated/ir/ir.json` in a standalone tool. Its types are defined in the repository's `lib/meta` bundle and exposed by the `sidex-ir` crate. The JSON IR includes resolved references and `typedAttrs` entries for built-in plugins (`typed_attrs` in Rust).
 
-For Rust tools that work directly with compiler output, `sidex-gen::Generator` accepts a generation job containing the IR, selected bundle, output path, and backend configuration. Existing generator crates provide examples.
+For Rust tools that work directly with compiler output, `sidex_gen::Generator` accepts a generation job containing the IR, selected bundle, output path, and backend configuration. Existing generator crates provide examples.
 
 IR is a tool integration surface under active development. Pin matching versions when consuming its structure.
 
@@ -48,7 +48,9 @@ The compiler discovers `attrs` definitions in loaded schemas automatically. Incl
 
 ## Extend a Generator
 
-Rust and TypeScript generators have plugin traits that visit bundles, schemas, and definitions. Their standard type generation stays enabled while additional plugins add constructors, serialization, or validation.
+Rust and TypeScript generators have plugin traits that visit bundles, schemas, and definitions. Their standard type generation stays enabled while additional plugins add constructors, serialization, or validation. `RustGenerator::with_plugin` and `TsGenerator::with_plugin` add your own plugins. A plugin reads its configuration from the table `[backend.<backend>.plugin.<name>]` of the manifest.
+
+The `sidex-gen-rs` crate is on crates.io. The `sidex-gen-ts` crate is not, so add it as a Git dependency.
 
 A custom Rust integration can implement the generator or plugin traits and consume the resolved metadata. The stock CLI's backend registry and available generator plugins are compiled in; it does not discover an external executable from a manifest entry.
 
@@ -62,7 +64,7 @@ A custom Rust integration can implement the generator or plugin traits and consu
 | `crates/sidex-gen-*`             | Code generation backends                                 |
 | `crates/sidex-attrs-*`           | Typed attribute access                                   |
 | `crates/sidex`                   | Rust runtime: shapes, formats, and validation            |
-| `crates/sidex-validate-expr`     | Validation expression engine shared by the generators    |
+| `crates/sidex-validate-expr`     | Parser for validation expressions                        |
 | `languages/typescript/packages`  | TypeScript runtime packages                              |
 
 The [source repository](https://github.com/silitics/sidex) contains the implementation and examples. Run the repository's relevant checks with `mise` when changing compiler or generator behavior.

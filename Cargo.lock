@@ -3,33 +3,6 @@
 version = 4
 
 [[package]]
-name = "addr2line"
-version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a30b2e23b9e17a9f90641c7ab1549cd9b44f296d3ccbf309d2863cfe398a0cb"
-dependencies = [
- "gimli",
-]
-
-[[package]]
-name = "adler"
-version = "1.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f26201604c87b1e01bd3d98f8d5d9a8fcbb815e8cedb41ffccbeb4bf593a35fe"
-
-[[package]]
-name = "ahash"
-version = "0.8.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e89da841a80418a9b391ebaea17f5c112ffaaa96f621d2c285b5174da76b9011"
-dependencies = [
- "cfg-if",
- "once_cell",
- "version_check",
- "zerocopy 0.7.35",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -95,12 +68,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.96"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b964d184e89d9b6b67dd2715bc8e74cf3107fb2b529990c90cf517326150bf4"
-
-[[package]]
 name = "ariadne"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -114,21 +81,6 @@ name = "autocfg"
 version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ace50bade8e6234aa140d9a2f552bbee1db4d353f69b8217bc503490fc1a9f26"
-
-[[package]]
-name = "backtrace"
-version = "0.3.71"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26b05800d2e817c8b3b4b54abd461726265fa9789ae34330622f2db9ee696f9d"
-dependencies = [
- "addr2line",
- "cc",
- "cfg-if",
- "libc",
- "miniz_oxide",
- "object",
- "rustc-demangle",
-]
 
 [[package]]
 name = "base64"
@@ -226,33 +178,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f46ad14479a25103f283c0f10005961cf086d8dc42205bb44c46ac563475dca6"
 
 [[package]]
-name = "color-eyre"
-version = "0.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55146f5e46f237f7423d74111267d4597b59b0dad0ffaf7303bce9945d843ad5"
-dependencies = [
- "backtrace",
- "color-spantrace",
- "eyre",
- "indenter",
- "once_cell",
- "owo-colors",
- "tracing-error",
-]
-
-[[package]]
-name = "color-spantrace"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd6be1b2a7e382e2b98b43b2adcca6bb0e465af0bdd38123873ae61eb17a72c2"
-dependencies = [
- "once_cell",
- "owo-colors",
- "tracing-core",
- "tracing-error",
-]
-
-[[package]]
 name = "colorchoice"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -268,25 +193,6 @@ dependencies = [
  "libc",
  "once_cell",
  "windows-sys",
-]
-
-[[package]]
-name = "crossbeam-deque"
-version = "0.8.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9dd111b7b7f7d55b72c0a6ae361660ee5853c9af73f70c3c2ef6858b950e2e51"
-dependencies = [
- "crossbeam-epoch",
- "crossbeam-utils",
-]
-
-[[package]]
-name = "crossbeam-epoch"
-version = "0.9.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b82ac4a3c2ca9c3460964f020e1402edd5753411d7737aa39c3714ad1b5420e"
-dependencies = [
- "crossbeam-utils",
 ]
 
 [[package]]
@@ -477,12 +383,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gimli"
-version = "0.28.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4271d37baee1b8c7e4b708028c57d816cf9d2434acb33a549475f78c181f6253"
-
-[[package]]
 name = "globset"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -493,15 +393,6 @@ dependencies = [
  "log",
  "regex-automata",
  "regex-syntax",
-]
-
-[[package]]
-name = "hashbrown"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43a3c133739dddd0d2990f9a4bdf8eb4b21ef50e4851ca85ab661199821d510e"
-dependencies = [
- "ahash",
 ]
 
 [[package]]
@@ -721,12 +612,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lazy_static"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
-
-[[package]]
 name = "libc"
 version = "0.2.170"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -784,34 +669,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3"
 
 [[package]]
-name = "miniz_oxide"
-version = "0.7.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8a240ddb74feaf34a79a7add65a741f3167852fba007066dcac1ca548d89c08"
-dependencies = [
- "adler",
-]
-
-[[package]]
-name = "object"
-version = "0.32.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6a622008b6e321afc04970976f62ee297fdbaa6f95318ca343e3eebb9648441"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "945462a4b81e43c4e3ba96bd7b49d834c6f61198356aa858733bc4acf3cbe62e"
-
-[[package]]
-name = "owo-colors"
-version = "3.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1b04fb49957986fdce4d6ee7a65027d55d4b6d2265e5848bbb507b58ccfdb6f"
 
 [[package]]
 name = "parking"
@@ -916,7 +777,7 @@ version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
- "zerocopy 0.8.27",
+ "zerocopy",
 ]
 
 [[package]]
@@ -971,26 +832,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
 dependencies = [
  "getrandom 0.2.17",
-]
-
-[[package]]
-name = "rayon"
-version = "1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b418a60154510ca1a002a752ca9714984e21e4241e804d32555251faf8b78ffa"
-dependencies = [
- "either",
- "rayon-core",
-]
-
-[[package]]
-name = "rayon-core"
-version = "1.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1465873a3dfdaa8ae7cb14b4383657caab0b3e8a0aa9ae8e04b044854c8dfce2"
-dependencies = [
- "crossbeam-deque",
- "crossbeam-utils",
 ]
 
 [[package]]
@@ -1064,12 +905,6 @@ dependencies = [
  "libsqlite3-sys",
  "smallvec",
 ]
-
-[[package]]
-name = "rustc-demangle"
-version = "0.1.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "719b953e2095829ee67db738b3bfa9fa368c94900df327b3f07fe6e794d2fe1f"
 
 [[package]]
 name = "rustix"
@@ -1199,15 +1034,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sharded-slab"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
-dependencies = [
- "lazy_static",
-]
-
-[[package]]
 name = "shlex"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1236,32 +1062,28 @@ name = "sidex-attrs-api"
 version = "0.6.2"
 dependencies = [
  "semver",
- "serde",
- "serde_json",
  "sidex",
  "sidex-diagnostics",
  "sidex-ir",
+ "sidex-testing",
 ]
 
 [[package]]
 name = "sidex-attrs-json"
 version = "0.6.2"
 dependencies = [
- "serde",
- "serde_json",
  "sidex",
  "sidex-diagnostics",
- "sidex-gen",
  "sidex-ir",
+ "sidex-testing",
 ]
 
 [[package]]
 name = "sidex-attrs-py"
 version = "0.6.2"
 dependencies = [
- "serde",
- "serde_json",
  "sidex",
+ "sidex-diagnostics",
  "sidex-ir",
 ]
 
@@ -1271,24 +1093,21 @@ version = "0.6.2"
 dependencies = [
  "proc-macro2",
  "quote",
- "serde",
- "serde_json",
  "sidex",
+ "sidex-attrs-api",
  "sidex-diagnostics",
- "sidex-gen",
  "sidex-ir",
+ "syn 2.0.98",
 ]
 
 [[package]]
 name = "sidex-attrs-validate"
 version = "0.6.2"
 dependencies = [
- "serde",
- "serde_json",
  "sidex",
  "sidex-diagnostics",
- "sidex-gen",
  "sidex-ir",
+ "sidex-testing",
  "sidex-validate-expr",
 ]
 
@@ -1296,7 +1115,6 @@ dependencies = [
 name = "sidex-build-rs"
 version = "0.6.2"
 dependencies = [
- "serde_json",
  "sidex-core",
  "sidex-gen",
  "sidex-gen-rs",
@@ -1308,7 +1126,6 @@ name = "sidex-cli"
 version = "0.6.2"
 dependencies = [
  "clap",
- "color-eyre",
  "eyre",
  "rand",
  "rand_chacha",
@@ -1327,8 +1144,9 @@ dependencies = [
  "sidex-gen-rs",
  "sidex-gen-rs-embedded",
  "sidex-gen-ts",
+ "sidex-syntax",
+ "tempfile",
  "toml",
- "yansi",
 ]
 
 [[package]]
@@ -1344,24 +1162,13 @@ version = "0.6.2"
 dependencies = [
  "proc-macro2",
  "quote",
- "sidex-codegen-syntax",
  "syn 2.0.98",
 ]
-
-[[package]]
-name = "sidex-codegen-syntax"
-version = "0.6.2"
 
 [[package]]
 name = "sidex-core"
 version = "0.6.2"
 dependencies = [
- "eyre",
- "hashbrown 0.13.2",
- "insta",
- "lazy_static",
- "once_cell",
- "rayon",
  "serde",
  "serde_json",
  "sidex",
@@ -1370,6 +1177,8 @@ dependencies = [
  "sidex-diagnostics",
  "sidex-ir",
  "sidex-syntax",
+ "sidex-testing",
+ "tempfile",
  "thiserror 1.0.69",
  "toml",
 ]
@@ -1378,9 +1187,7 @@ dependencies = [
 name = "sidex-diagnostics"
 version = "0.6.2"
 dependencies = [
- "anyhow",
  "ariadne",
- "parking_lot",
  "scoped-tls",
  "sidex-ir",
 ]
@@ -1396,10 +1203,10 @@ dependencies = [
  "serde_json",
  "sidex",
  "sidex-build-rs",
- "sidex-core",
  "sidex-embedded",
  "sidex-fuzz",
  "sidex-serde-tests",
+ "sidex-testing",
 ]
 
 [[package]]
@@ -1421,19 +1228,19 @@ dependencies = [
  "serde_json",
  "sidex",
  "sidex-attrs-json",
- "sidex-core",
  "sidex-diagnostics",
  "sidex-ir",
+ "sidex-testing",
 ]
 
 [[package]]
 name = "sidex-gen"
 version = "0.6.2"
 dependencies = [
+ "serde",
  "serde_json",
  "sidex-diagnostics",
  "sidex-ir",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -1448,15 +1255,12 @@ dependencies = [
 name = "sidex-gen-json-schema"
 version = "0.6.2"
 dependencies = [
- "indexmap",
- "serde",
  "serde_json",
  "sidex",
  "sidex-attrs-api",
  "sidex-attrs-json",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
+ "sidex-testing",
  "sidex-types-json-schema",
 ]
 
@@ -1465,15 +1269,12 @@ name = "sidex-gen-py"
 version = "0.6.2"
 dependencies = [
  "serde",
- "serde_json",
  "sidex-attrs-api",
  "sidex-attrs-json",
  "sidex-attrs-py",
  "sidex-codegen",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
- "tempfile",
+ "sidex-testing",
 ]
 
 [[package]]
@@ -1488,9 +1289,8 @@ dependencies = [
  "sidex-attrs-json",
  "sidex-attrs-rust",
  "sidex-attrs-validate",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
+ "sidex-testing",
  "sidex-validate-expr",
  "syn 2.0.98",
 ]
@@ -1505,9 +1305,8 @@ dependencies = [
  "sidex-attrs-api",
  "sidex-attrs-json",
  "sidex-attrs-rust",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
+ "sidex-testing",
  "syn 2.0.98",
 ]
 
@@ -1515,19 +1314,17 @@ dependencies = [
 name = "sidex-gen-ts"
 version = "0.6.2"
 dependencies = [
+ "regex-syntax",
  "serde",
  "serde_json",
  "sidex",
  "sidex-attrs-api",
  "sidex-attrs-json",
- "sidex-attrs-rust",
  "sidex-attrs-validate",
  "sidex-codegen",
- "sidex-core",
- "sidex-diagnostics",
  "sidex-gen",
- "sidex-ir",
  "sidex-serde-tests",
+ "sidex-testing",
  "sidex-validate-expr",
  "tempfile",
 ]
@@ -1537,6 +1334,7 @@ name = "sidex-ir"
 version = "0.6.2"
 dependencies = [
  "sidex",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -1553,16 +1351,26 @@ dependencies = [
 name = "sidex-syntax"
 version = "0.6.2"
 dependencies = [
- "insta",
  "sidex-diagnostics",
  "sidex-ir",
+]
+
+[[package]]
+name = "sidex-testing"
+version = "0.6.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sidex-core",
+ "sidex-gen",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
 name = "sidex-types-json-schema"
 version = "0.6.2"
 dependencies = [
- "indexmap",
  "serde",
  "serde_json",
  "sidex",
@@ -1572,10 +1380,9 @@ dependencies = [
 name = "sidex-types-openapi"
 version = "0.6.2"
 dependencies = [
- "indexmap",
  "serde",
+ "serde_json",
  "sidex",
- "sidex-build-rs",
  "sidex-types-json-schema",
 ]
 
@@ -1584,7 +1391,6 @@ name = "sidex-validate-expr"
 version = "0.6.2"
 dependencies = [
  "regex",
- "sidex-diagnostics",
 ]
 
 [[package]]
@@ -1743,16 +1549,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "thread_local"
-version = "1.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b9ef9bad013ada3808854ceac7b46812a6465ba368859a37e2100283d2d719c"
-dependencies = [
- "cfg-if",
- "once_cell",
-]
-
-[[package]]
 name = "tinystr"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1831,28 +1627,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e672c95779cf947c5311f83787af4fa8fffd12fb27e4993211a84bdfd9610f9c"
 dependencies = [
  "once_cell",
- "valuable",
-]
-
-[[package]]
-name = "tracing-error"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b1581020d7a273442f5b45074a6a57d5757ad0a47dac0e9f0bd57b81936f3db"
-dependencies = [
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "tracing-subscriber"
-version = "0.3.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8189decb5ac0fa7bc8b96b7cb9b2701d60d48805aca84a238004d665fcc4008"
-dependencies = [
- "sharded-slab",
- "thread_local",
- "tracing-core",
 ]
 
 [[package]]
@@ -1896,22 +1670,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "valuable"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
-
-[[package]]
 name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
-
-[[package]]
-name = "version_check"
-version = "0.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "walkdir"
@@ -2114,31 +1876,11 @@ dependencies = [
 
 [[package]]
 name = "zerocopy"
-version = "0.7.35"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b9b4fd18abc82b8136838da5d50bae7bdea537c574d8dc1a34ed098d6c166f0"
-dependencies = [
- "zerocopy-derive 0.7.35",
-]
-
-[[package]]
-name = "zerocopy"
 version = "0.8.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0894878a5fa3edfd6da3f88c4805f4c8558e2b996227a3d864f47fe11e38282c"
 dependencies = [
- "zerocopy-derive 0.8.27",
-]
-
-[[package]]
-name = "zerocopy-derive"
-version = "0.7.35"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa4f8080344d4671fb4e831a13ad1e68092748387dfc4f55e356242fae12ce3e"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.98",
+ "zerocopy-derive",
 ]
 
 [[package]]

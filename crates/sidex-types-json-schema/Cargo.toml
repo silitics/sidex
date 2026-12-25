@@ -9,7 +9,6 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-indexmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sidex = { workspace = true, features = ["serde-1"] }

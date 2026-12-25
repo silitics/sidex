@@ -158,7 +158,14 @@ impl Encode for f64 {
 
 impl Decode<'_> for f32 {
     fn decode(reader: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        decode_float(reader).map(|value| value as f32)
+        let start = reader.clone();
+        let value = decode_float(reader)?;
+        let rounded = value as f32;
+        if rounded.is_infinite() && value.is_finite() {
+            let expected = "a number in the range of 32-bit floats";
+            return Err(start.error(DecodeErrorKind::Unexpected(expected)));
+        }
+        Ok(rounded)
     }
 }
 

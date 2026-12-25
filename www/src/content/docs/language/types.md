@@ -52,7 +52,7 @@ wrapper UserId: string
 wrapper ProjectId: string
 ```
 
-A `UserId` and a `ProjectId` both contain a string but are separate types. Rust emits newtypes. TypeScript uses nominal type brands. Python emits Pydantic root models.
+A `UserId` and a `ProjectId` both contain a string but are separate types. Rust emits newtypes. TypeScript uses nominal type brands. Python emits type aliases, so it does not tell the two apart.
 
 An alias gives a type another name without creating a new identity:
 
@@ -103,7 +103,7 @@ record Inventory {
 }
 ```
 
-For interoperable JSON objects, use string keys. The [JSON mapping](/sidex/docs/guides/json/#built-in-types) lists the representation of each built-in type.
+The keys of a map must be strings, integers, UUIDs, timestamps, dates, or opaque types, including wrappers and aliases of them. The [JSON mapping](/sidex/docs/guides/json/#built-in-types) lists the representation of each built-in type.
 
 Use `json` only for data whose shape is open, such as user-defined properties or data passed through from other systems. Define a type whenever you know the shape.
 
@@ -123,6 +123,8 @@ alias UserPage: Page<User>
 ```
 
 Here `Page<User>` substitutes `User` for `T`. JSON Schema cannot represent an unbound type parameter, so use a nongeneric definition or alias when you need a concrete schema document.
+
+A definition must use all of its type parameters. An opaque type may leave them unused because only its generators know the representation.
 
 ## Recursive Types
 
@@ -147,16 +149,9 @@ record Node {
 
 This makes the Rust type finite in size without changing its JSON representation.
 
-## Standard Option and Result
+Aliases and wrappers cannot stand for themselves, and a generic definition cannot use itself with ever larger arguments:
 
-The standard bundle provides explicit optional values and results:
-
-```sidex
-import ::std::option::Option
-import ::std::result::Result
-
-alias OptionalName: Option<string>
-alias LookupResult: Result<string, string>
+```text
+alias Loop: Loop                              // error
+record Nested<T> { next?: Nested<[T]> }       // error
 ```
-
-These are variants with `None`/`Some` and `Ok`/`Err` cases. They differ from an optional record field: the field's presence and the value stored in it are separate choices. When defining a domain-specific result, a custom variant often communicates more than `Result<T, E>`.

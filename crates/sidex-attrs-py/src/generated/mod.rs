@@ -7,7 +7,8 @@ pub mod attrs {
         clippy::pedantic,
         clippy::nursery,
         clippy::cargo,
-        dead_code
+        dead_code,
+        deprecated
     )]
     #[doc = "Python-specific attributes that may be applied to an `opaque` definition.\n\nSource form: `#[py(typ = \"module.Type\")]`. The `typ` value is the\nfully-qualified Python type path that the codegen emits as a type alias.\n"]
     #[derive(Clone, Debug)]
@@ -26,7 +27,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::encode::RecordView for OpaqueTypeAttrs {
         fn shape(&self) -> &'static ::sidex::Shape {
             <Self as ::sidex::Shaped>::SHAPE
@@ -43,7 +43,6 @@ pub mod attrs {
         }
     }
     #[automatically_derived]
-    #[allow(deprecated)]
     impl ::sidex::Decode for OpaqueTypeAttrs {
         fn decode(
             decoder: &mut dyn ::sidex::Decoder,

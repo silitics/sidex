@@ -24,16 +24,12 @@ mise exec -- pnpm preview
 ```
 
 The build writes static files and a Pagefind search index to `dist`. Serve its
-contents at `/sidex/`, matching `base` in `astro.config.mjs`. To expose a pod
-preview, run `podctl http publish --title "Sidex Docs" 4323`.
+contents at `/sidex/`, matching `base` in `astro.config.mjs`.
 
 CI builds the site on PRs. A separate deployment job publishes the checked build
-from pushes to `main` at `https://oss.silitics.com/sidex/`. In the GitHub
-`docs` environment, configure the variable `SILITICS_SITES_ACCESS_KEY` and secret
-`SILITICS_SITES_SECRET_KEY` with a publishing key for the `silitics-public-sites`
-bucket. PR builds do not use this environment. The workflow publishes the
-contents of `dist` to `sites/oss.silitics.com/sidex/` in the bucket. Core1 syncs
-this archive independently and mounts it at `/sidex/`.
+from pushes to `main` at `https://oss.silitics.com/sidex/`. It reads the variable
+`SILITICS_SITES_ACCESS_KEY` and the secret `SILITICS_SITES_SECRET_KEY` of the GitHub
+environment `docs`, which PR builds do not use.
 
 ## Checks
 

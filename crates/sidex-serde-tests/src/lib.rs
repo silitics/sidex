@@ -1,5 +1,7 @@
 //! Shared JSON fixtures and Rust representation tests.
 
+#![allow(missing_docs, reason = "the test bundle has no documentation")]
+
 sidex::include_bundle!(pub json_test_bundle as generated);
 
 #[cfg(test)]
@@ -52,6 +54,7 @@ mod tests {
         };
     }
 
+    /// Values of variants with every kind of tagging match the fixtures.
     #[test]
     fn test_variant_types() {
         test::<VariantInternallyTagged<i32>>("VariantInternallyTagged");
@@ -118,6 +121,7 @@ mod tests {
         );
     }
 
+    /// Values of records match the fixtures.
     #[test]
     fn test_record_types() {
         test!(RecordFieldNamesDefault);

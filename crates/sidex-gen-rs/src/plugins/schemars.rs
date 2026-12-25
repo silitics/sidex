@@ -7,29 +7,25 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 use sidex_gen::diagnostics::Result;
-use sidex_gen::ir;
 
 use super::Plugin;
 use crate::context::SchemaCtx;
-use crate::rstyir::RsTypeKind;
-use crate::rstyir::rs_type_from_def;
+use crate::model::RsType;
+use crate::model::RsTypeKind;
 
-/// The [`Schemars`] plugin.
+/// The `schemars` plugin.
 pub struct Schemars;
 
 impl Plugin for Schemars {
-    fn visit_def(&self, ctx: &SchemaCtx, def: &ir::Def) -> Result<TokenStream> {
-        let Some(ty) = rs_type_from_def(ctx, def)? else {
-            return Ok(Default::default());
-        };
+    fn visit_def(&self, _: &SchemaCtx, ty: &RsType) -> Result<TokenStream> {
         if matches!(ty.kind, RsTypeKind::Alias(_)) {
-            return Ok(Default::default());
+            return Ok(TokenStream::new());
         }
-        let ident = &ty.ident;
-        let vars = &ty.vars;
+        let self_ty = ty.self_ty();
+        let params = ty.impl_params(&quote! { ::sidex::Shaped });
         Ok(quote! {
             #[automatically_derived]
-            impl<#(#vars: ::sidex::Shaped),*> ::schemars::JsonSchema for #ident<#(#vars),*> {
+            impl<#params> ::schemars::JsonSchema for #self_ty {
                 fn schema_name() -> ::std::borrow::Cow<'static, str> {
                     ::std::borrow::Cow::Owned(<Self as ::sidex::Shaped>::SHAPE.to_string())
                 }
